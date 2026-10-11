@@ -138,15 +138,29 @@ def _run_qt_self_test() -> None:
         # Keep this an import-only smoke test.  It verifies that the two
         # consent-gated WinRT projections are present in the frozen bundle
         # without touching location services or requesting user consent.
-        geolocation = importlib.import_module(
-            "winrt.windows.devices.geolocation"
-        )
-        foundation = importlib.import_module("winrt.windows.foundation")
+        platform_report = ""
+        if sys.platform == "win32":
+            geolocation = importlib.import_module("winrt.windows.devices.geolocation")
+            foundation = importlib.import_module("winrt.windows.foundation")
+            platform_report = (f"WinRT geolocation={geolocation.__name__}\n"
+                               f"WinRT foundation={foundation.__name__}\n")
+        elif sys.platform == "linux":
+            secret_service = importlib.import_module("keyring.backends.SecretService")
+            secret_storage = importlib.import_module("secretstorage")
+            platform_report = (f"Credential backend={secret_service.__name__}\n"
+                               f"Secret storage={secret_storage.__name__}\n")
         # Import the real BLE backends without scanning or requesting pairing.
-        ble_client = importlib.import_module("bleak.backends.winrt.client")
-        ble_scanner = importlib.import_module("bleak.backends.winrt.scanner")
+        ble_backend = "winrt" if sys.platform == "win32" else "bluezdbus"
+        ble_client = importlib.import_module(f"bleak.backends.{ble_backend}.client")
+        ble_scanner = importlib.import_module(f"bleak.backends.{ble_backend}.scanner")
         from guardian.guard_mesh import GuardianStatus
         assert len(GuardianStatus().encode(0)) == 20
+        if sys.platform != "win32":
+            application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+            widget = QtWidgets.QWidget()
+            widget.resize(64, 64)
+            application.processEvents()
+            widget.close()
 
         # Touch one native symbol from every Qt library the main shell imports.
         report = (
@@ -155,8 +169,7 @@ def _run_qt_self_test() -> None:
             f"Qt {QtCore.qVersion()}\n"
             f"QtGui QColor valid={QtGui.QColor('black').isValid()}\n"
             f"QtWidgets module={QtWidgets.__name__}\n"
-            f"WinRT geolocation={geolocation.__name__}\n"
-            f"WinRT foundation={foundation.__name__}\n"
+            + platform_report +
             f"BLE client={ble_client.__name__}\n"
             f"BLE scanner={ble_scanner.__name__}\n"
         )

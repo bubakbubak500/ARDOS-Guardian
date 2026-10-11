@@ -16,9 +16,11 @@ STATUS_UUID = "f3641401-b000-4042-ba50-05ca45bf8abc"
 PROTOCOL_UUID = "f3641402-b000-4042-ba50-05ca45bf8abc"
 PROTOCOL_VERSION = b"GM\x01\x00"
 PROTOCOL_V2 = b"GM\x02\x00"
+PROTOCOL_V3 = b"GM\x03\x00"
 PROGRESS_UUID = "f3641403-b000-4042-ba50-05ca45bf8abc"
 REQUEST_UUID = "f3641404-b000-4042-ba50-05ca45bf8abc"
 RESPONSE_UUID = "f3641405-b000-4042-ba50-05ca45bf8abc"
+EVENT_UUID = "f3641406-b000-4042-ba50-05ca45bf8abc"
 PROGRESS_PACKET = struct.Struct("<2sBBBI")
 STATUS_PACKET = struct.Struct("<2sBBIIII")
 STALE_SECONDS = 15.0
@@ -135,6 +137,31 @@ class MeshBleClient:
         self._responses = Queue(maxsize=4)
         self._generation = 0
         self._session = None
+        self._protocol = 0
+        self._peer = ""
+        self._outbound_events = Queue(maxsize=16)
+        self._event_ids = {}
+
+    def session_info(self):
+        with self._lock:
+            return self._session, self._protocol, self._peer
+
+    def queue_event(self, session, event):
+        """Queue one durable event for this v3 session; history owns recovery."""
+        event_id = event["event_id"]
+        with self._lock:
+            if self._session != session or self._protocol != 3 or self._stop.is_set():
+                return False
+            if event_id in self._event_ids:
+                return True
+            try:
+                self._outbound_events.put_nowait((session, event))
+            except Full:
+                return False
+            self._event_ids[event_id] = True
+            if len(self._event_ids) > 512:
+                self._event_ids.pop(next(iter(self._event_ids)))
+            return True
 
     def session_active(self, session):
         with self._lock:
@@ -238,12 +265,18 @@ class MeshBleClient:
         assembler = Assembler()
         pending = {}
         outgoing = deque()
+        event_outgoing = deque()
+        event_transfer_id = 0
         protocol_error = []
         with self._lock:
             self._generation += 1
             session = self._generation
             self._session = session
             self._responses = Queue(maxsize=4)
+            self._outbound_events = Queue(maxsize=16)
+            self._event_ids = {}
+            self._protocol = 0
+            self._peer = device.address
 
         def request_received(_characteristic, data):
             try:
@@ -268,10 +301,10 @@ class MeshBleClient:
                     or protocol is None or "read" not in protocol.properties):
                 raise ValueError("Guard Mesh firmware must provide Guardian status Write and protocol Read characteristics")
             version = await asyncio.wait_for(client.read_gatt_char(protocol), timeout=10.0)
-            if bytes(version) not in (PROTOCOL_VERSION, PROTOCOL_V2):
+            if bytes(version) not in (PROTOCOL_VERSION, PROTOCOL_V2, PROTOCOL_V3):
                 raise ValueError("Unsupported Guard Mesh protocol version")
-            progress = response_char = None
-            if bytes(version) == PROTOCOL_V2:
+            progress = response_char = event_char = None
+            if bytes(version) in (PROTOCOL_V2, PROTOCOL_V3):
                 progress = service.get_characteristic(PROGRESS_UUID)
                 request_char = service.get_characteristic(REQUEST_UUID)
                 response_char = service.get_characteristic(RESPONSE_UUID)
@@ -279,6 +312,15 @@ class MeshBleClient:
                         or request_char is None or "notify" not in request_char.properties
                         or response_char is None or "write" not in response_char.properties):
                     raise ValueError("Incomplete Guard Mesh v2 service")
+            if bytes(version) == PROTOCOL_V3:
+                event_char = service.get_characteristic(EVENT_UUID)
+                if event_char is None or "write" not in event_char.properties:
+                    raise ValueError("Incomplete Guard Mesh v3 service: Event Write is required")
+            with self._lock:
+                self._protocol = bytes(version)[2]
+            if response_char is not None:
+                # FW may notify immediately when CCCD becomes active. All
+                # required channels and negotiated version must be ready then.
                 await asyncio.wait_for(client.start_notify(request_char, request_received), 10.0)
             self.events.put(("connected", device))
             previous = None
@@ -313,9 +355,31 @@ class MeshBleClient:
                         break
                     if reply_session == session and tid in pending:
                         outgoing.append((tid, iter(fragments(response, tid))))
+                # Keep response and event fragment streams separate. Never
+                # interleave two JSON transfers on the same characteristic.
+                if event_char is not None and not event_outgoing:
+                    try:
+                        event_session, event = self._outbound_events.get_nowait()
+                    except Empty:
+                        pass
+                    else:
+                        if event_session == session:
+                            event_outgoing.append(iter(fragments(event, event_transfer_id)))
+                            event_transfer_id = (event_transfer_id + 1) & 0xFF
                 # Interleave long replies with status/heartbeat, preserving JSON order.
-                for _ in range(8):
-                    if not outgoing or disconnected.is_set():
+                for turn in range(8):
+                    if disconnected.is_set():
+                        break
+                    if event_outgoing and (turn % 2 or not outgoing):
+                        part = next(event_outgoing[0], None)
+                        if part is None:
+                            event_outgoing.popleft()
+                        else:
+                            if part[0] & 2:
+                                event_outgoing.popleft()
+                            await asyncio.wait_for(client.write_gatt_char(event_char, part, response=True), 10.0)
+                        continue
+                    if not outgoing:
                         break
                     tid, parts = outgoing[0]
                     part = next(parts, None)
@@ -330,7 +394,8 @@ class MeshBleClient:
                         pending.pop(tid, None)
                     await asyncio.wait_for(client.write_gatt_char(response_char, part, response=True), 10.0)
                 try:
-                    await asyncio.wait_for(disconnected.wait(), timeout=0.01 if outgoing else 0.1)
+                    await asyncio.wait_for(disconnected.wait(),
+                        timeout=0.01 if outgoing or event_outgoing or not self._outbound_events.empty() else 0.1)
                 except asyncio.TimeoutError:
                     pass
             if protocol_error:
@@ -338,6 +403,8 @@ class MeshBleClient:
         finally:
             with self._lock:
                 self._session = None
+                self._protocol = 0
+                self._peer = ""
             try:
                 await asyncio.wait_for(client.disconnect(), timeout=10.0)
             finally:

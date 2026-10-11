@@ -1,7 +1,8 @@
 """Bounded BLE request framing and the Guard Mesh application API.
 
 Framing runs on the BLE worker. MeshApi.handle runs only on the shell thread.
-No request executes code, opens a path, changes radio settings or transfers attachments.
+v3 controls use the normal operational controller, gated by per-device consent.
+No request executes code, opens arbitrary paths or transfers attachments.
 """
 from __future__ import annotations
 
@@ -91,8 +92,18 @@ def integer(request, name, default, low, high):
 class MeshApi:
     def __init__(self, runtime):
         self.runtime = runtime
+        self._state = None
+        self._observed_alerts = set()
+        self._restored = False
 
-    def handle(self, request, peer):
+    @property
+    def state(self):
+        if self._state is None:
+            from .guard_mesh_state import MeshState
+            self._state = MeshState(self.runtime.mailstore.root.parent / "guard-mesh" / "state.json")
+        return self._state
+
+    def handle(self, request, peer, *, protocol=2, control_allowed=False):
         request_id = request.get("id")
         try:
             if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", request_id):
@@ -109,6 +120,8 @@ class MeshApi:
                 result = self._message(request)
             elif op == "message.queue":
                 result = self._queue(request, peer)
+            elif protocol == 3:
+                result = self._v3(request, peer, control_allowed)
             else:
                 raise ApiError("unknown_operation", "Unknown operation")
             return {"id": request_id, "ok": True, "result": result}
@@ -118,6 +131,212 @@ class MeshApi:
         except (OSError, ValueError, zipfile.BadZipFile):
             return {"id": request_id, "ok": False,
                     "error": {"code": "storage_error", "message": "Message storage is unavailable"}}
+
+    def _v3(self, request, peer, control_allowed):
+        from .guard_mesh_station import capabilities, station_state
+        op = request.get("op")
+        if op == "capabilities.get":
+            result = capabilities(self.runtime)
+            result.update(control_allowed=control_allowed, mesh_forwarding=False,
+                          operations=["status.get", "contacts.list", "messages.list", "message.get", "message.queue",
+                                      "capabilities.get", "station.get", "control.execute", "command.get",
+                                      "alert.types", "alert.publish", "alerts.list", "alert.seen",
+                                      "events.list", "events.ack"],
+                          limits={"json_bytes": MAX_JSON, "display_note_chars": 512,
+                                  "event_history": 256, "alert_history": 128, "command_history": 128})
+            return result
+        if op == "station.get":
+            result = station_state(self.runtime)
+            result["alerts"] = {"total": len(self.state.data["alerts"]),
+                                "unseen": sum(not alert["seen_by"] for alert in self.state.data["alerts"])}
+            return result
+        if op == "alert.types":
+            from .i18n import tr
+            from .protocol.alerts import ALERTS
+            return {"items": [{"code": kind.code, "key": kind.key, "label": tr(kind.key),
+                               "priority": int(kind.priority)} for kind in ALERTS],
+                    "display_note_chars": 512, "mesh_forwarding": False}
+        if op == "alert.publish":
+            return self._publish_alert(request, peer)
+        if op == "alerts.list":
+            return self._bounded_page(request, self.state.alerts())
+        if op == "alert.seen":
+            alert_id = self._uuid(request, "alert_id")
+            try:
+                return self.state.mark_seen(alert_id, peer)
+            except KeyError:
+                raise ApiError("not_found", "Alert not found") from None
+        if op == "events.list":
+            after = integer(request, "after", 0, 0, 2**53 - 1)
+            limit = integer(request, "limit", 10, 1, 20)
+            stream = request.get("stream")
+            if stream is not None:
+                stream = self._uuid(request, "stream")
+            while True:
+                result = self.state.event_slice(after, limit, stream)
+                try:
+                    if len(json_bytes(result)) > MAX_JSON - 256:
+                        raise ValueError("Response envelope too large")
+                    return result
+                except ValueError:
+                    if limit == 1:
+                        raise ApiError("response_too_large", "Event exceeds BLE response limit") from None
+                    limit -= 1
+        if op == "events.ack":
+            seq = integer(request, "cursor", None, 0, 2**53 - 1)
+            stream = self._uuid(request, "stream")
+            try:
+                return self.state.acknowledge(peer, seq, stream)
+            except ValueError:
+                raise ApiError("invalid_request", "Invalid event stream or cursor") from None
+        if op == "control.execute":
+            if not control_allowed:
+                raise ApiError("control_denied", "Enable station control for this paired device on the PC")
+            return self._control(request, peer)
+        if op == "command.get":
+            command_id = self._uuid(request, "command_id")
+            try:
+                return self.state.command(command_id, peer)
+            except KeyError:
+                raise ApiError("not_found", "Command not found") from None
+        raise ApiError("unknown_operation", "Unknown operation")
+
+    @staticmethod
+    def _uuid(request, name):
+        try:
+            return str(uuid.UUID(request.get(name, "")))
+        except (ValueError, TypeError, AttributeError):
+            raise ApiError("invalid_request", f"{name} must be a UUID") from None
+
+    def _bounded_page(self, request, rows):
+        result = self._page(request, rows)
+        while True:
+            try:
+                if len(json_bytes(result)) > MAX_JSON - 256:
+                    raise ValueError("Response envelope too large")
+                return result
+            except ValueError:
+                if len(result["items"]) <= 1:
+                    raise ApiError("response_too_large", "Item exceeds BLE response limit") from None
+                result["items"].pop()
+                result["next_offset"] = request.get("offset", 0) + len(result["items"])
+
+    def _publish_alert(self, request, peer):
+        from .operations import AlertRecord, _ALERT_HISTORY
+        from .protocol.alerts import alert_kind
+        if request.keys() - {"id", "op", "token", "code", "note"}:
+            raise ApiError("invalid_request", "Unsupported alert fields; forwarding is not enabled")
+        token = self._uuid(request, "token")
+        code = integer(request, "code", None, 1, 255)
+        if alert_kind(code) is None:
+            raise ApiError("invalid_request", "Unknown alert code; use alert.types")
+        note = request.get("note", "")
+        if not isinstance(note, str) or len(note) > 512 or "\x00" in note:
+            raise ApiError("invalid_request", "note must contain at most 512 characters without NUL")
+        source = self.runtime.config.callsign.strip().upper()
+        digest = hashlib.sha256(json_bytes({"code": code, "note": note})).hexdigest()
+        try:
+            alert, duplicate = self.state.add_alert(code, note, source,
+                {"network": "guard_mesh_ble", "device": peer.casefold()},
+                token_key=peer.casefold() + ":" + token, digest=digest)
+        except ValueError as exc:
+            if str(exc) == "token_conflict":
+                raise ApiError("token_conflict", "Token already belongs to another alert") from None
+            raise
+        if not duplicate:
+            self.runtime.operations.alerts.insert(0, AlertRecord(code, note, "Guard Mesh", alert["created"],
+                False, event_id=alert["alert_id"]))
+            del self.runtime.operations.alerts[_ALERT_HISTORY:]
+        return {"accepted": True, "alert_id": alert["alert_id"], "duplicate": duplicate,
+                "delivery": "display", "forwarded": False}
+
+    def _control(self, request, peer):
+        from .guard_mesh_station import CONTROL_ACTIONS, ControlError, execute_control
+        token = self._uuid(request, "token")
+        action = request.get("action")
+        if action not in CONTROL_ACTIONS:
+            raise ApiError("unsupported_action", "Use an action from capabilities.get")
+        radio_id = integer(request, "radio", None, 1, 2)
+        digest = hashlib.sha256(json_bytes({key: value for key, value in request.items()
+                                           if key not in ("id", "token")})).hexdigest()
+        state = self.state  # Corrupt state is a storage error, never a busy gate.
+        try:
+            command, duplicate = state.begin_command(peer.casefold() + ":" + token,
+                digest, action, radio_id, peer)
+        except ValueError as exc:
+            code = "token_conflict" if str(exc) == "token_conflict" else "busy"
+            raise ApiError(code, "Token conflict or command history is full") from None
+        if duplicate:
+            return {**self.state.command_view(command), "duplicate": True}
+        if action not in {"control.stop", "scanner.stop", "calibration.cancel"} and any(
+                other is not command and other["radio"] == radio_id and other["state"] == "pending"
+                for other in self.state.data["commands"].values()):
+            return {**self.state.finish_command(command, error={"code": "busy",
+                    "message": "Another remote command is still pending on this radio"}), "duplicate": False}
+        try:
+            result = execute_control(self.runtime, action, request)
+        except ControlError as exc:
+            return {**self.state.finish_command(command, error={"code": exc.code, "message": str(exc)}),
+                    "duplicate": False}
+        except Exception as exc:
+            return {**self.state.finish_command(command, error={"code": "operation_failed", "message": str(exc)[:512]}),
+                    "duplicate": False}
+        return {**self.state.finish_command(command, result=result), "duplicate": False}
+
+    def observe_results(self, radio_id, results):
+        if self._state is None:
+            return
+        for result in results:
+            for command in self.state.data["commands"].values():
+                if (command["state"] == "pending" and command["radio"] == radio_id
+                        and command.get("worker") == result.name):
+                    if result.error:
+                        self.state.finish_command(command, error={"code": "operation_failed",
+                            "message": str(result.error)[:512]})
+                    else:
+                        self.state.finish_command(command, result={"state": "completed", "accepted": True})
+
+    def tick(self):
+        """Capture alerts on either radio even when the BLE device is offline."""
+        from .operations import AlertRecord, _ALERT_HISTORY
+        if not self._restored:
+            for alert in self.state.alerts():
+                if alert["origin"]["network"] == "guard_mesh_ble":
+                    self.runtime.operations.alerts.append(AlertRecord(alert["code"], alert["note"],
+                        "Guard Mesh", alert["created"], False, event_id=alert["alert_id"]))
+            self.runtime.operations.alerts.sort(key=lambda record: record.received, reverse=True)
+            del self.runtime.operations.alerts[_ALERT_HISTORY:]
+            self._restored = True
+        current = set()
+        for radio_id, radio in enumerate(self.runtime.radio_coordinator.radios, 1):
+            for record in tuple(getattr(radio, "alerts", ())):
+                key = (record.source, record.received, radio_id)
+                current.add(key)
+                if getattr(record, "event_id", "") or key in self._observed_alerts:
+                    continue
+                if type(record.code) is not int or not 1 <= record.code <= 255:
+                    continue  # Empty/malformed RF alerts must not poison durable history.
+                _alert, duplicate = self.state.add_alert(record.code, record.note, record.source,
+                    {"network": "guardian_rf", "local": record.mine},
+                    received=record.received, rf_id=getattr(record, "message_id", None), radio=radio_id)
+                if radio_id != 1 and not duplicate:
+                    self.runtime.operations.alerts.append(record)
+                    self.runtime.operations.alerts.sort(key=lambda item: item.received, reverse=True)
+                    del self.runtime.operations.alerts[_ALERT_HISTORY:]
+        self._observed_alerts = current
+        for command in self.state.data["commands"].values():
+            if command["state"] != "pending" or command["action"] != "calibration.start":
+                continue
+            radio = next((radio for radio in self.runtime.radio_coordinator.radios
+                          if radio.radio_id == command["radio"]), None)
+            if radio is None:
+                self.state.finish_command(command, error={"code": "radio_unavailable", "message": "Radio removed"})
+            else:
+                state = radio.station_lab.state
+                if state in {"complete", "completed", "cancelled", "rejected", "failed", "error"}:
+                    error = ({"code": "operation_failed", "message": radio.station_lab.error[:512]}
+                             if state in {"failed", "error", "rejected"} else None)
+                    self.state.finish_command(command, result={"state": "completed"}, error=error)
 
     def _page(self, request, rows):
         offset = integer(request, "offset", 0, 0, 0xFFFFFFFF)

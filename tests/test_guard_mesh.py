@@ -166,7 +166,7 @@ def test_pair_write_changes_heartbeat_and_cancel(monkeypatch):
 def test_incompatible_fw_failed_write_and_stale_source_disconnect(failure):
     fake = FakeClient(DEVICE.device, pair=True, disconnected_callback=lambda _: None)
     if failure == "version":
-        fake.version = b"GM\x03\x00"
+        fake.version = b"GM\x04\x00"
     if failure == "missing_service":
         fake.services = NS(get_service=lambda uuid: None)
     if failure == "write":

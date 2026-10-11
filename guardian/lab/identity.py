@@ -31,7 +31,8 @@ def identity() -> dict:
         root = Path(sys._MEIPASS)
         # The frozen EXE owns Python code; the bundle owns native dependencies.
         for path in sorted(root.rglob("*")):
-            if path.is_file() and path.suffix.lower() in {".exe", ".dll", ".pyd", ".pyz", ".html"}:
+            if path.is_file() and (path.suffix.lower() in {".exe", ".dll", ".pyd", ".pyz", ".html", ".so"}
+                                   or ".so." in path.name):
                 files[f"bundle/{path.relative_to(root).as_posix()}"] = sha256(path)
         manifest_path = root / "guardian-build.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

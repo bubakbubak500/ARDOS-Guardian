@@ -93,6 +93,9 @@ class AlertRecord:
     source: str
     received: float          # wall clock, for the banner timestamp
     mine: bool               # this station originated it
+    message_id: int | None = None
+    radio: int = 1
+    event_id: str = ""        # local BLE display alert identity, never an RF field
 
     @property
     def priority(self) -> Priority:
@@ -1461,6 +1464,8 @@ class Operations:
                 source=frame.source,
                 received=time.time(),
                 mine=mine,
+                message_id=frame.message_id,
+                radio=getattr(self, "radio_id", 1),
             ),
         )
         del self.alerts[_ALERT_HISTORY:]

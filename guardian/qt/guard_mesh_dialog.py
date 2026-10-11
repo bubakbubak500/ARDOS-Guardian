@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 from queue import Empty
+import hashlib
 import time
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 from ..guard_mesh import MeshBleClient
 from ..guard_mesh_rpc import MeshApi
 from ..i18n import dual
 
 RECONNECT_DELAYS = (1, 2, 5, 10)
 RECONNECT_SETTING = "guard_mesh/auto_reconnect_address"
+CONTROL_SETTING = "guard_mesh/control/"
 
 
 class GuardMeshPanel(QWidget):
@@ -18,6 +20,8 @@ class GuardMeshPanel(QWidget):
         super().__init__(parent)
         self.client = client if client is not None else MeshBleClient()
         self.api = MeshApi(runtime) if runtime is not None else None
+        if runtime is not None:
+            runtime.guard_mesh_api = self.api
         self.settings = settings
         self._operation = ""
         self._reconnect_device = None
@@ -41,6 +45,11 @@ class GuardMeshPanel(QWidget):
         for button in (self.scan_button, self.connect_button, self.disconnect_button):
             actions.addWidget(button)
         layout.addLayout(actions)
+        self.control_check = QCheckBox(dual("Allow station control from this paired device",
+                                           "Povolit ovládání stanice z tohoto spárovaného zařízení"))
+        self.control_check.setEnabled(False)
+        self.control_check.toggled.connect(self._set_control_permission)
+        layout.addWidget(self.control_check)
         self.scan_button.clicked.connect(self._scan)
         self.connect_button.clicked.connect(self._connect)
         self.disconnect_button.clicked.connect(self._disconnect)
@@ -55,8 +64,40 @@ class GuardMeshPanel(QWidget):
         self.timer = QTimer(self)
         self.timer.setInterval(100)
         self.timer.timeout.connect(self._poll)
+        # Restore display history before the shell seeds NotificationCenter,
+        # so opening Guardian does not announce old emergency alerts again.
+        if self.api is not None:
+            try:
+                self.api.tick()
+            except (OSError, ValueError) as exc:
+                self.message.setText(str(exc)[:256])
         self.timer.start()
         self._buttons()
+
+    @staticmethod
+    def _control_key(peer):
+        return CONTROL_SETTING + hashlib.sha256(peer.casefold().encode()).hexdigest()
+
+    def _control_allowed(self, peer):
+        if self.settings is None:
+            return False
+        value = self.settings.value(self._control_key(peer), False)
+        return value is True or str(value).lower() == "true"
+
+    def _set_control_permission(self, allowed):
+        if not hasattr(self.client, "session_info"):
+            return
+        session, protocol, peer = self.client.session_info()
+        if session is not None and protocol == 3 and peer and self.settings is not None:
+            self.settings.setValue(self._control_key(peer), bool(allowed))
+
+    def _refresh_control_permission(self):
+        session, protocol, peer = (self.client.session_info() if hasattr(self.client, "session_info")
+                                   else (None, 0, ""))
+        self.control_check.blockSignals(True)
+        self.control_check.setChecked(bool(peer and self._control_allowed(peer)))
+        self.control_check.setEnabled(session is not None and protocol == 3 and self.settings is not None)
+        self.control_check.blockSignals(False)
 
     def _buttons(self):
         busy = self.client.busy
@@ -66,8 +107,11 @@ class GuardMeshPanel(QWidget):
             (busy or self._reconnect_due is not None) and self._operation != "stopping"
         )
         self.devices.setEnabled(not busy)
+        self._refresh_control_permission()
 
     def _forget_connection(self):
+        if self.settings is not None and self._reconnect_address:
+            self.settings.remove(self._control_key(self._reconnect_address))
         self._reconnect_device = None
         self._reconnect_address = ""
         self._reconnect_due = None
@@ -185,10 +229,13 @@ class GuardMeshPanel(QWidget):
                 self.connection.setText(dual("Connected", "Připojeno") + f" · {payload.name}")
                 self.message.setText(dual("The connection stays active when settings are closed.",
                                           "Připojení zůstane aktivní i po zavření nastavení."))
+                self._refresh_control_permission()
             elif kind == "request":
                 session, tid, request, peer = payload
                 if self.api is not None and self.client.session_active(session):
-                    response = self.api.handle(request, peer)
+                    protocol = self.client.session_info()[1] if hasattr(self.client, "session_info") else 2
+                    response = self.api.handle(request, peer, protocol=protocol,
+                                               control_allowed=self._control_allowed(peer))
                     self.client.reply(session, tid, response)
             elif kind == "disconnected":
                 self.connection.setText(dual("Disconnected", "Odpojeno"))
@@ -208,6 +255,20 @@ class GuardMeshPanel(QWidget):
                     self._schedule_reconnect()
         if retry:
             self._retry_reconnect()
+        if self.api is not None:
+            try:
+                self.api.tick()
+                session, protocol, peer = (self.client.session_info() if hasattr(self.client, "session_info")
+                                           else (None, 0, ""))
+                if session is not None and protocol == 3:
+                    page = self.api.state.event_slice(self.api.state.peer_cursor(peer), 20)
+                    for event in page["items"]:
+                        envelope = {"stream": page["stream"], "history_truncated": page["truncated"], **event}
+                        if not self.client.queue_event(session, envelope):
+                            break
+            except (OSError, ValueError) as exc:
+                self.message.setText(dual("Guard Mesh history unavailable: ", "Historie Guard Mesh není dostupná: ")
+                                     + str(exc)[:256])
         self._buttons()
 
     def shutdown(self):

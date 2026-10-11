@@ -27,9 +27,9 @@ def runtime(tmp_path):
     snapshots = SnapshotStore()
     snapshots.update(mailbox=MailboxSnapshot(inbox=2, unread=1))
     radio = NS(snapshots=snapshots, net=NS(sessions={}, discovery=NS(routes=NS(routes=lambda now: []))),
-               payload_active=lambda: False, ofdm_status=lambda: None)
+               payload_active=lambda: False, ofdm_status=lambda: None, alerts=[], radio_id=1)
     return NS(config=NS(callsign="OK7PS"), mailstore=store, snapshots=snapshots,
-              radio_coordinator=NS(radios=[radio]), heard=HeardStations(), routes=RouteTable())
+              radio_coordinator=NS(radios=[radio]), operations=radio, heard=HeardStations(), routes=RouteTable())
 
 
 def req(api, op, **kwargs):

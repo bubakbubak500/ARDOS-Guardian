@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Portable PyInstaller definition for the Guardian Windows application.
+"""Portable PyInstaller definition for the Guardian Windows/Linux application.
 
 The optional compression and Core Audio paths are packaged explicitly.  This
 keeps the G1 application identity and data directory while avoiding the G2
@@ -7,12 +7,17 @@ Companion/hotspot dependency set.
 """
 
 from pathlib import Path
+import os
+import shutil
 import sys
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_delvewheel_libs_directory
 
 
 root = Path(SPECPATH).resolve()
+windows = sys.platform == "win32"
+if not windows and sys.platform != "linux":
+    raise RuntimeError("Guardian distributions are built on Windows or Linux")
 datas = []
 binaries = []
 hiddenimports = []
@@ -21,44 +26,74 @@ datas.append((str(root / "build" / "guardian-build.json"), "."))
 hiddenimports += collect_submodules("guardian.lab")
 
 ardop_root = root / "native" / "ardop"
-ardop_dll = ardop_root / "bin" / "guardian_ardop.dll"
-if not ardop_dll.is_file():
+ardop_library = ardop_root / "bin" / (
+    "guardian_ardop.dll" if windows else "libguardian_ardop.so"
+)
+if not ardop_library.is_file():
     raise FileNotFoundError("Build the ARDOP library with tools/build_ardop.py first")
-binaries.append((str(ardop_dll), "ardop"))
+binaries.append((str(ardop_library), "ardop"))
 datas.append((str(ardop_root / "vendor" / "LICENSE"), "ardop"))
 datas.append((str(ardop_root / "UPSTREAM.md"), "ardop"))
 
-for package in ("sounddevice", "pycaw", "comtypes", "zopfli", "bleak"):
+packages = ["sounddevice", "zopfli", "bleak"]
+if windows:
+    packages += ["pycaw", "comtypes"]
+for package in packages:
     package_datas, package_binaries, package_hiddenimports = collect_all(package)
     datas += package_datas
     binaries += package_binaries
     hiddenimports += package_hiddenimports
 
+if windows:
+    # Windows wheels may keep hashed VC dependencies beside the package.
+    datas, binaries = collect_delvewheel_libs_directory("zopfli", datas=datas, binaries=binaries)
+else:
+    # Use only the explicit desktop Secret Service backend for ARDOS CZ.
+    hiddenimports.append("keyring.backends.SecretService")
+
 # G1's consent-first map still loads only the two existing geolocation
 # projections dynamically.  Do not collect the broad WinRT namespace: that
 # would pull in unrelated G2 Companion/WiFi APIs and their dependencies.
-for package in (
-    "winrt.windows.devices.geolocation",
-    "winrt.windows.foundation",
-):
-    try:
+if windows:
+    for package in (
+        "winrt.windows.devices.geolocation",
+        "winrt.windows.foundation",
+    ):
         hiddenimports += collect_submodules(package)
-    except ImportError:
-        # Source builds on a non-Windows host do not install PyWinRT.  The
-        # runtime already reports the location API as unavailable there.
-        hiddenimports.append(package)
 
 jpegxl_root = root / "codecs" / "vendor" / "jpegxl"
-for tool in ("cjxl.exe", "djxl.exe"):
-    path = jpegxl_root / "bin" / tool
+for name in ("cjxl", "djxl"):
+    if windows:
+        path = jpegxl_root / "bin" / f"{name}.exe"
+    else:
+        # Exact overrides are useful for a pinned toolchain.  An invalid
+        # override must fail rather than silently using a different binary.
+        supplied = os.environ.get(f"GUARDIAN_{name.upper()}")
+        discovered = shutil.which(name) if not supplied else None
+        path = Path(supplied or discovered or "")
+        if path.name != name or not path.is_file() or not os.access(path, os.X_OK):
+            raise FileNotFoundError(
+                f"Supply an executable {name} with GUARDIAN_{name.upper()} "
+                "or install libjxl-tools on PATH."
+            )
     if not path.is_file():
         raise FileNotFoundError(
             f"Missing {path}; run tools\\fetch_jpegxl.ps1 before PyInstaller."
         )
     binaries.append((str(path), "jpegxl"))
 licenses = jpegxl_root / "licenses"
-if licenses.is_dir():
+if windows and licenses.is_dir():
     datas.append((str(licenses), "jpegxl/licenses"))
+elif not windows:
+    # Ubuntu's tools carry the upstream and dependency licence notices here.
+    copyright_path = Path(os.environ.get(
+        "GUARDIAN_JPEGXL_LICENSE", "/usr/share/doc/libjxl-tools/copyright"
+    ))
+    if not copyright_path.is_file():
+        raise FileNotFoundError(
+            "Supply libjxl licence notices with GUARDIAN_JPEGXL_LICENSE"
+        )
+    datas.append((str(copyright_path), "jpegxl/licenses"))
 
 analysis = Analysis(
     [str(root / "guardian_launch.py")],
@@ -100,14 +135,14 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=False,
+    console=not windows,
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=str(root / "guardian" / "assets" / "guardian.ico"),
-    version=str(root / "build" / "version_info.txt"),
+    icon=str(root / "guardian" / "assets" / "guardian.ico") if windows else None,
+    version=str(root / "build" / "version_info.txt") if windows else None,
 )
 
 collection = COLLECT(

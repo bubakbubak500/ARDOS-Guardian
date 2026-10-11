@@ -118,8 +118,11 @@ def jpeg_to_jxl(original: bytes, *, timeout: float) -> bytes:
             timeout,
         )
         remaining = timeout - (time.monotonic() - started)
+        # djxl reconstructs recompressed JPEGs by default for .jpg output,
+        # including Linux libjxl 0.7 without the newer --reconstruct_jpeg flag.
+        # Exact comparison below rejects any pixel-reencoded fallback.
         _run_tool(
-            [str(decoder), str(encoded), str(restored), "--reconstruct_jpeg"],
+            [str(decoder), str(encoded), str(restored)],
             remaining,
         )
         rebuilt = restored.read_bytes()
@@ -141,7 +144,7 @@ def jxl_to_jpeg(encoded: bytes, *, expected_size: int, expected_sha256: str) -> 
         restored = root / "restored.jpg"
         source.write_bytes(encoded)
         _run_tool(
-            [str(decoder), str(source), str(restored), "--reconstruct_jpeg"],
+            [str(decoder), str(source), str(restored)],
             OPTIMIZATION_BUDGET_SECONDS,
         )
         original = restored.read_bytes()

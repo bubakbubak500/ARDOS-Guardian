@@ -7,7 +7,7 @@
 **Send messages, files and structured traffic over amateur radio without an Internet connection or central server.**
 
 [![Latest release](https://img.shields.io/github/v/release/bubakbubak500/ARDOS-Guardian?label=release)](../../releases/latest)
-![Platform](https://img.shields.io/badge/platform-Windows-blue)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)
 ![Radio](https://img.shields.io/badge/radio-HF%20%7C%20VHF%20%7C%20UHF-orange)
 [![Downloads](https://img.shields.io/github/downloads/bubakbubak500/ARDOS-Guardian/total?label=downloads)](../../releases)
 
@@ -27,11 +27,11 @@ If you find the project useful and want to support its continued development:
 
 ## One ecosystem, several ways to communicate
 
-Guardian is the Windows station console and the common mailbox for this ecosystem. It manages radio links, routing and delivery. The connected projects let you work with that same station from a Guard Mesh touch device or use supported Quansheng and Baofeng handhelds as integrated radios. You can also operate Guardian with other compatible transceivers.
+Guardian is the Windows and Linux station console and the common mailbox for this ecosystem. It manages radio links, routing and delivery. The connected projects let you work with that same station from a Guard Mesh touch device or use supported Quansheng and Baofeng handhelds as integrated radios. You can also operate Guardian with other compatible transceivers.
 
 | Project | What it does | Where to start |
 | --- | --- | --- |
-| **[Guardian](https://github.com/bubakbubak500/ARDOS-Guardian)** | Windows application for direct and store-and-forward messages, attachments, emergency forms and radio network operations. | [Windows releases](../../releases/latest) |
+| **[Guardian](https://github.com/bubakbubak500/ARDOS-Guardian)** | Windows and Linux application for direct and store-and-forward messages, attachments, emergency forms and radio network operations. | [Releases](../../releases/latest) |
 | **[GUARD-MESH](https://github.com/bubakbubak500/GUARD-MESH)** | Guardian-focused fork of WadaMesh for supported MeshCore touch devices. Its Guardian BLE app can show PC station information and compose messages for Guardian's Outbox. | [Repository and device list](https://github.com/bubakbubak500/GUARD-MESH) · [Guardian BLE app](https://github.com/bubakbubak500/GUARD-MESH/blob/main/docs/GUARDIAN-BLE.md) |
 | **[Guardian K5FW](https://github.com/bubakbubak500/Guardian-K5FW-Releases)** | Firmware and K5 Manager binary releases for the **Quansheng UV-K5 V1 (DP32G030)**. | [Firmware and Manager releases](https://github.com/bubakbubak500/Guardian-K5FW-Releases/releases) |
 | **[Guardian K61FW](https://github.com/bubakbubak500/Guardian-K61FW-Releases)** | Firmware releases for the **Baofeng UV-K61**. Separate images target the FD6818 and FD6818B hardware variants. | [Firmware releases and compatibility notes](https://github.com/bubakbubak500/Guardian-K61FW-Releases) |
@@ -51,7 +51,7 @@ The handheld firmwares are optional. Guardian also supports Hamlib, serial PTT a
                          GUARD-MESH device
                     status, contacts and messages
                               ⇅ BLE
-                     Guardian on Windows
+                    Guardian on Windows / Linux
                    mailbox · routing · radio control
                               ⇅ audio / CAT / AIOC
                   HF, VHF or UHF transceiver
@@ -91,11 +91,11 @@ Guardian can control many radios through **Hamlib / rigctld**. It also supports 
 
 ## Guard Mesh companion
 
-With a paired device running a compatible Guard Mesh build, Guardian can share live station and transfer status over Bluetooth LE. The BLE v2 interface also supports contacts, message lists, plain-text reading and submitting a new message to Guardian's Outbox. Attachments are not transferred through this interface. Pairing is under **Settings → Station settings → Guard Mesh**.
+With a paired device running a compatible Guard Mesh build, Guardian can share live station and transfer status over Bluetooth LE. The BLE v2 interface also supports contacts, message lists, plain-text reading and submitting a new message to Guardian's Outbox. BLE v3 in Guardian 1.1.25 adds detailed two-radio state, selected-radio operating controls, display alerts in both directions and durable event recovery. Station control requires permission for the paired device on the PC. Alerts are displayed locally; automatic forwarding into MeshCore/LoRa or Guardian RF is disabled. Attachments are not transferred through this interface. Pairing is under **Settings → Station settings → Guard Mesh**.
 
 After the first connection, Guardian remembers the device and reconnects automatically if it goes out of range, Bluetooth is temporarily unavailable, or Guardian restarts. It keeps trying in the background while Guardian is running, including when Settings is closed. **Disconnect / cancel** stops the attempts and forgets the device. Reconnection scans only for the Guard Mesh BLE service and does not take over other Bluetooth devices.
 
-The features available on a device depend on its firmware and Guardian BLE app version. See the [GUARD-MESH project](https://github.com/bubakbubak500/GUARD-MESH) and the [BLE API reference](docs/GUARD_MESH_BLE_V2_CS.md) for details.
+The features available on a device depend on its firmware and Guardian BLE app version. See the [GUARD-MESH project](https://github.com/bubakbubak500/GUARD-MESH) and the [BLE v3 API reference and firmware packet examples](docs/GUARD_MESH_BLE_V3_CS.md) for details. v1/v2 remain supported; device firmware is developed separately.
 
 ## Get started
 
@@ -122,14 +122,16 @@ cd ARDOS-Guardian
 
 To build the standalone Windows application, run `.\build.ps1`. The output is `dist\Guardian\Guardian.exe`.
 
+On Linux x64, install Python development dependencies with `python3 -m pip install -e '.[dev]'`, then run `python3 guardian_launch.py`. `bash build_linux.sh --help` lists system prerequisites; `bash build_linux.sh` runs tests and builds a portable archive with bundled Python, SC-FTN and native ARDOP. BLE uses BlueZ/D-Bus. Hamlib and VARA are external dependencies. The 1.1.25 Linux archive requires glibc 2.36 or newer and the system libraries listed in its `README-Linux.txt`. ARDOS CZ credentials require an unlocked desktop Secret Service provider such as GNOME Keyring. Linux updates verify the archive and offer manual extraction instructions.
+
 ## Status and documentation
 
-Guardian includes features at different stages of verification. Direct VARA messaging and several radio-control workflows have been tested on air or on hardware. Assisted multi-hop discovery, SC-FTN and ARDOP have software validation, with physical-radio verification varying by feature and release. Read the [engineering status](STATUS.md) and [release notes](docs/RELEASE_NOTES_1.1.17.md) before relying on a specific workflow.
+Guardian includes features at different stages of verification. Direct VARA messaging and several radio-control workflows have been tested on air or on hardware. Assisted multi-hop discovery, SC-FTN and ARDOP have software validation, with physical-radio verification varying by feature and release. Read the [engineering status](STATUS.md) and [release notes](docs/RELEASE_NOTES_1.1.25.md) before relying on a specific workflow.
 
 - [Product scope and safety boundaries](PRODUCT.md)
 - [Engineering and field-verification record](STATUS.md)
 - [Multi-hop discovery](docs/MULTIHOP_DISCOVERY.md)
-- [Guard Mesh BLE interface](docs/GUARD_MESH_BLE_V2_CS.md)
+- [Guard Mesh BLE interface v3](docs/GUARD_MESH_BLE_V3_CS.md)
 - [Security policy](SECURITY.md)
 - [GitHub releases](../../releases)
 

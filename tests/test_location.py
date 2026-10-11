@@ -83,6 +83,7 @@ def _api(position=None, error: BaseException | None = None):
 
 def test_windows_request_marshals_one_fix_after_ui_consent(monkeypatch) -> None:
     _application()
+    monkeypatch.setattr(qt_location.sys, "platform", "win32")
     coordinate = SimpleNamespace(
         latitude=50.0755,
         longitude=14.4378,
@@ -112,6 +113,7 @@ def test_windows_request_marshals_one_fix_after_ui_consent(monkeypatch) -> None:
 
 def test_windows_request_reports_denial_and_timeout(monkeypatch) -> None:
     _application()
+    monkeypatch.setattr(qt_location.sys, "platform", "win32")
     denied_api = _api(error=PermissionError("access denied"))
     monkeypatch.setattr(qt_location, "_load_api", lambda: denied_api)
     denied = qt_location.WindowsLocationRequest(timeout_ms=5_000)

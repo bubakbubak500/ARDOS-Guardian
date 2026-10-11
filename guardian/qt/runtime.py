@@ -94,9 +94,19 @@ class ShellRuntime:
         self._refreshed_at = time.monotonic()
 
     def drain_workers(self) -> None:
-        self.workers.drain()
+        def observe(radio_id, results):
+            if api is not None:
+                try:
+                    api.observe_results(radio_id, results)
+                except (OSError, ValueError) as exc:
+                    self.events.publish("Guard Mesh history unavailable: " + str(exc)[:256], source="ble")
+
+        results = self.workers.drain()
+        api = getattr(self, "guard_mesh_api", None)
+        observe(1, results)
         for radio in self.radio_coordinator.radios[1:]:
-            radio.workers.drain()
+            results = radio.workers.drain()
+            observe(radio.radio_id, results)
 
     def tick(self) -> None:
         self.ardos_cz.tick()

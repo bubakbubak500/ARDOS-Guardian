@@ -9,6 +9,8 @@ from guardian.i18n import Language, set_language
 from guardian.qt.update_dialog import UpdateDialog
 from guardian.services import TaskResult
 from guardian.updates import UpdateInfo
+import guardian.updates as updates
+import guardian.qt.update_dialog as update_dialog
 
 
 def _application() -> QApplication:
@@ -37,6 +39,7 @@ def test_update_dialog_shows_progress_and_prompts_without_closing(
     monkeypatch,
 ) -> None:
     application = _application()
+    monkeypatch.setattr(updates.sys, "platform", "win32")
     set_language(Language.ENGLISH)
     runtime = Runtime()
     info = UpdateInfo(
@@ -79,5 +82,42 @@ def test_update_dialog_shows_progress_and_prompts_without_closing(
         assert dialog.progress.value() == 100
         assert dialog.close_button.isEnabled()
         assert prompts == ["Download update", "Install update"]
+    finally:
+        dialog.close()
+
+
+def test_linux_update_opens_folder_without_launching_archive(tmp_path, monkeypatch) -> None:
+    application = _application()
+    monkeypatch.setattr(updates.sys, "platform", "linux")
+    set_language(Language.ENGLISH)
+    runtime = Runtime()
+    info = UpdateInfo("1.1.25", "https://github.com/example/project/Guardian.tar.gz",
+                      "a" * 64, platform="linux-x64")
+    prompts, opened, launched = [], [], []
+
+    def question(_parent, title, _message):
+        prompts.append(title)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    monkeypatch.setattr(update_dialog.QDesktopServices, "openUrl",
+                        lambda url: opened.append(url.toLocalFile()) or True)
+    monkeypatch.setattr(update_dialog.QProcess, "startDetached",
+                        lambda *args: launched.append(args) or True)
+    dialog = UpdateDialog(runtime, info)
+    dialog.show()
+    application.processEvents()
+    try:
+        assert "Linux archive" in dialog.download.text()
+        dialog._download()
+        runtime.pending_result = TaskResult("update-download", value=tmp_path / "Guardian.tar.gz")
+        dialog.worker_timer.timeout.emit()
+        assert dialog.isVisible()
+        assert dialog.close_button.isEnabled()
+        assert dialog.progress.value() == 100
+        assert "extract the complete folder" in dialog.status.text()
+        assert prompts == ["Download update", "Open download folder"]
+        assert [Path(value) for value in opened] == [tmp_path]
+        assert launched == []
     finally:
         dialog.close()

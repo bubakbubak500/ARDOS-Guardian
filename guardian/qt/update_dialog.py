@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QProcess, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
@@ -18,7 +20,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..i18n import dual, tr
 from ..services import TaskResult
-from ..updates import UpdateInfo
+from ..updates import UpdateInfo, update_platform
 from .runtime import ShellRuntime
 
 
@@ -34,6 +36,7 @@ class UpdateDialog(QDialog):
         super().__init__(parent)
         self.runtime = runtime
         self.info = info
+        self._linux = (info.platform or update_platform()) == "linux-x64"
         self._downloading = False
         self.download_progress.connect(self._show_progress)
         self.worker_timer = QTimer(self)
@@ -48,6 +51,13 @@ class UpdateDialog(QDialog):
         ))
         title.setObjectName("PanelHeader")
         detail = QLabel(dual(
+            f"Installed: {__version__}\n"
+            "Guardian downloads after confirmation and verifies the archive SHA-256. "
+            "Close Guardian, extract the complete new folder, then launch it.",
+            f"Nainstalováno: {__version__}\n"
+            "Guardian stahuje po potvrzení a ověří SHA-256 archivu. "
+            "Zavřete Guardian, rozbalte celou novou složku a spusťte ji.",
+        ) if self._linux else dual(
             f"Installed: {__version__}\n"
             "Guardian downloads only after confirmation and verifies the "
             "installer SHA-256 checksum before it can be launched.",
@@ -65,6 +75,8 @@ class UpdateDialog(QDialog):
             )
             outer.addWidget(notes)
         self.download = QPushButton(dual(
+            "Download verified Linux archive", "Stáhnout ověřený Linux archiv"
+        ) if self._linux else dual(
             "Download verified installer", "Stáhnout ověřený instalátor"
         ))
         self.download.setObjectName("primaryAction")
@@ -105,6 +117,8 @@ class UpdateDialog(QDialog):
         self.progress.setRange(0, 0)
         self.progress.show()
         self.status.setText(dual(
+            "Downloading and verifying archive…", "Stahuji a ověřuji archiv…"
+        ) if self._linux else dual(
             "Downloading and verifying installer…",
             "Stahuji a ověřuji instalátor…",
         ))
@@ -124,6 +138,17 @@ class UpdateDialog(QDialog):
             path = result.value
             self.progress.setRange(0, 100)
             self.progress.setValue(100)
+            if self._linux:
+                self.status.setText(dual(
+                    f"Verified archive: {path}\nClose Guardian, extract the complete folder and launch the new version.",
+                    f"Ověřený archiv: {path}\nZavřete Guardian, rozbalte celou složku a spusťte novou verzi.",
+                ))
+                answer = QMessageBox.question(self, dual("Open download folder", "Otevřít složku stažení"),
+                    dual("Open the folder containing the verified Linux archive?",
+                         "Otevřít složku s ověřeným Linux archivem?"))
+                if answer == QMessageBox.StandardButton.Yes:
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+                return
             self.status.setText(dual(
                 f"Verified installer: {path}",
                 f"Ověřený instalátor: {path}",

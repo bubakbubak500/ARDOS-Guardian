@@ -44,6 +44,8 @@ artifacts/
 # Locally built release artifacts (the small manifest remains versioned)
 release/*.exe
 release/*.zip
+release/*.tar.gz
+release/*.tar.gz.sha256
 release/SHA256SUMS.txt
 
 # Vendor documentation kept locally: third-party copyright, not ours to publish.

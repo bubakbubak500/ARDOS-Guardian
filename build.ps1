@@ -68,6 +68,11 @@ try {
     }
     New-Item -ItemType Directory -Force -Path $mapsDirectory | Out-Null
     Copy-Item -LiteralPath $mapsReadme -Destination (Join-Path $mapsDirectory "README.txt") -Force
+    $apiDocs = Join-Path $root "dist\Guardian\docs"
+    New-Item -ItemType Directory -Force -Path $apiDocs | Out-Null
+    foreach ($name in @("GUARD_MESH_BLE_V1_CS.md", "GUARD_MESH_BLE_V2_CS.md", "GUARD_MESH_BLE_V3_CS.md", "guard_mesh_ble_v3_vectors.json")) {
+        Copy-Item -LiteralPath (Join-Path $root "docs\$name") -Destination $apiDocs -Force
+    }
 
     $version = & $python -c "from guardian import __version__; print(__version__)"
     $hash = (Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash.ToLowerInvariant()

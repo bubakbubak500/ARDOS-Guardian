@@ -5,20 +5,33 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
 
 from . import __version__
 from .config import config_dir
 from .i18n import dual
 
-DEFAULT_MANIFEST_URL = (
+_RELEASE_DOWNLOAD_URL = (
     "https://github.com/bubakbubak500/ARDOS-Guardian/"
-    "releases/latest/download/release-manifest.json"
+    "releases/latest/download/"
 )
+
+
+def update_platform() -> str:
+    return "linux-x64" if sys.platform == "linux" else "win-x64"
+
+
+def default_manifest_url() -> str:
+    name = "release-manifest-linux-x64.json" if sys.platform == "linux" else "release-manifest.json"
+    return _RELEASE_DOWNLOAD_URL + name
+
+
+DEFAULT_MANIFEST_URL = default_manifest_url()
 ALLOWED_DOWNLOAD_HOSTS = {
     "github.com",
     "objects.githubusercontent.com",
@@ -38,6 +51,19 @@ class UpdateInfo:
     installer_url: str
     sha256: str
     notes_url: str = ""
+    platform: str = ""
+
+
+def _require_platform_package(info: UpdateInfo) -> str:
+    selected = update_platform()
+    platform = info.platform or selected
+    extension = ".tar.gz" if platform == "linux-x64" else ".exe"
+    if platform != selected or not unquote(urlparse(info.installer_url).path).lower().endswith(extension):
+        raise UpdateError(dual(
+            "The update package does not match this operating system.",
+            "Balíček aktualizace neodpovídá tomuto operačnímu systému.",
+        ))
+    return platform
 
 
 def version_key(value: str) -> tuple[int, ...]:
@@ -83,12 +109,13 @@ def _require_trusted_https(url: str, *, manifest: bool = False) -> None:
 
 
 def check_for_update(
-    manifest_url: str = DEFAULT_MANIFEST_URL,
+    manifest_url: str | None = None,
     *,
     current_version: str = __version__,
     opener=urlopen,
     timeout: float = 8.0,
 ) -> UpdateInfo | None:
+    manifest_url = manifest_url or default_manifest_url()
     _require_trusted_https(manifest_url, manifest=True)
     request = Request(
         manifest_url,
@@ -118,6 +145,7 @@ def check_for_update(
             installer_url=str(payload["installer_url"]),
             sha256=str(payload["sha256"]).lower(),
             notes_url=str(payload.get("notes_url", "")),
+            platform=str(payload.get("platform", update_platform())),
         )
     except (KeyError, TypeError) as exc:
         raise UpdateError(dual(
@@ -125,6 +153,7 @@ def check_for_update(
             "Manifest aktualizace není úplný.",
         )) from exc
     _require_trusted_https(info.installer_url)
+    _require_platform_package(info)
     if info.notes_url:
         _require_trusted_https(info.notes_url)
     if not re.fullmatch(r"[0-9a-f]{64}", info.sha256):
@@ -144,8 +173,11 @@ def download_installer(
     progress: Callable[[int, int | None], None] | None = None,
 ) -> Path:
     _require_trusted_https(info.installer_url)
+    platform = _require_platform_package(info)
+    filename = (f"Guardian-{info.version}-linux-x64.tar.gz" if platform == "linux-x64"
+                else f"Guardian-{info.version}-setup-win-x64.exe")
     target = destination or (
-        config_dir() / "updates" / f"Guardian-{info.version}-setup-win-x64.exe"
+        config_dir() / "updates" / filename
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(target.suffix + ".part")
