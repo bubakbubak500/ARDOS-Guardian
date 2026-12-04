@@ -127,7 +127,7 @@ def transmit_waveform(sd, samples, *, device, sample_rate: int,
                       guard_seconds: float = TX_GUARD_SECONDS,
                       write_chunk_frames: int = 0,
                       before_play=None, after_release=None,
-                      output_stream=None) -> float:
+                      output_stream=None, audio_ptt: str = "") -> float:
     """Key the radio, play a waveform, unkey. Returns the seconds it aired.
 
     The single place this discipline is written down. Three callers need it -- the
@@ -157,36 +157,49 @@ def transmit_waveform(sd, samples, *, device, sample_rate: int,
     rate = int(sample_rate)
     guard = np.zeros(int(max(0.0, guard_seconds) * rate))
     waveform = np.concatenate([np.asarray(samples, dtype=np.float64), guard])
+    lead = max(0.0, lead_seconds)
+    tail = max(0.0, tail_seconds)
+    if audio_ptt == "TONE":
+        # Play the keying lead and tail on the right, with silence on the left.
+        waveform = np.pad(waveform, (round(lead * rate), round(tail * rate)))
+        right = 0.5 * np.sin(np.arange(len(waveform)) * (2 * np.pi * 1000 / rate))
+        playback = np.column_stack((waveform, right)).astype(np.float32)
+        lead = tail = 0.0
+    elif audio_ptt == "VOX":
+        playback = np.column_stack((waveform, waveform)).astype(np.float32)
+    elif audio_ptt == "LEFT":
+        # Leave the VOX input silent when PTT is controlled explicitly.
+        playback = np.column_stack((waveform, np.zeros_like(waveform))).astype(np.float32)
+    else:
+        playback = waveform.astype(np.float32).reshape(-1, 1)
     chunk_frames = max(0, int(write_chunk_frames))
     stream = output_stream
     owns_stream = stream is None
     if owns_stream:
         stream = _open_output_stream(
             sd, device=device, sample_rate=rate,
-            blocksize=chunk_frames,
+            blocksize=chunk_frames, channels=playback.shape[1],
         )
     stream_started = False
     try:
         if before_play is not None:
             before_play()
         ptt(True)
-        time.sleep(max(0.0, lead_seconds))
-        playback = waveform.astype(np.float32)
+        time.sleep(lead)
         if stream is None:
             # Compatibility path for small test doubles and older backends.
-            sd.play(playback, samplerate=rate, device=device)
+            sd.play(playback if audio_ptt else playback[:, 0], samplerate=rate, device=device)
             sd.wait()
         else:
-            framed = playback.reshape(-1, 1)
-            step = chunk_frames or len(framed)
+            step = chunk_frames or len(playback)
             # An active blocking stream with no writes starves during the PTT
             # lead. Its first write then reports that startup gap as an output
             # underflow, even when the actual waveform plays successfully.
             # Open before keying, but start only when samples are ready.
             stream.start()
             stream_started = True
-            for offset in range(0, len(framed), step):
-                underflowed = stream.write(framed[offset:offset + step])
+            for offset in range(0, len(playback), step):
+                underflowed = stream.write(playback[offset:offset + step])
                 if underflowed:
                     raise RuntimeError("audio output underflow during transmit")
     finally:
@@ -201,7 +214,7 @@ def transmit_waveform(sd, samples, *, device, sample_rate: int,
                 stream.stop(ignore_errors=not stream_started)
         finally:
             try:
-                time.sleep(max(0.0, tail_seconds))
+                time.sleep(tail)
                 ptt(False)
             finally:
                 try:
@@ -213,7 +226,7 @@ def transmit_waveform(sd, samples, *, device, sample_rate: int,
     return len(waveform) / rate
 
 
-def _open_output_stream(sd, *, device, sample_rate: int, blocksize: int = 0):
+def _open_output_stream(sd, *, device, sample_rate: int, blocksize: int = 0, channels: int = 1):
     """Open blocking playback before PTT, retrying transient host failures."""
     factory = getattr(sd, "OutputStream", None)
     if factory is None:
@@ -223,7 +236,7 @@ def _open_output_stream(sd, *, device, sample_rate: int, blocksize: int = 0):
         try:
             stream = factory(
                 samplerate=sample_rate,
-                channels=1,
+                channels=channels,
                 device=device,
                 dtype="float32",
                 blocksize=max(0, int(blocksize)),
@@ -738,6 +751,7 @@ class AudioControlTransport(ControlTransport):
         on_log: Callable[[str], None] | None = None,
         tx_lead_seconds: float | None = None,
         tx_tail_seconds: float | None = None,
+        audio_ptt: str = "",
     ):
         self.modem = modem or AFSKModem(sample_rate=sample_rate)
         # Keep the 1.1.2 key-up/drain budget for session and routing controls:
@@ -764,6 +778,7 @@ class AudioControlTransport(ControlTransport):
         self.ptt = ptt or (lambda on: None)
         self.input_device = input_device
         self.output_device = output_device
+        self.audio_ptt = audio_ptt
         self.diagnostic_audio_path = (
             Path(diagnostic_audio_path) if diagnostic_audio_path else None
         )
@@ -860,7 +875,7 @@ class AudioControlTransport(ControlTransport):
         )
         sd.check_output_settings(
             device=self.output_device,
-            channels=1,
+            channels=2 if self.audio_ptt else 1,
             dtype="float32",
             samplerate=self.fs,
         )
@@ -1120,6 +1135,7 @@ class AudioControlTransport(ControlTransport):
                 device=self.output_device,
                 sample_rate=self.fs,
                 ptt=self._control_ptt,
+                audio_ptt=self.audio_ptt,
                 before_play=self._acquire_control_channel,
                 after_release=self._release_control_channel,
             )
@@ -1167,6 +1183,7 @@ class AudioControlTransport(ControlTransport):
                 device=self.output_device,
                 sample_rate=self.fs,
                 ptt=self._control_ptt,
+                audio_ptt=self.audio_ptt,
                 lead_seconds=min(self.tx_lead_seconds, 0.06) if short_beacon else self.tx_lead_seconds,
                 tail_seconds=min(self.tx_tail_seconds, 0.06) if short_beacon else self.tx_tail_seconds,
                 guard_seconds=0.06 if short_beacon else self.tx_guard_seconds,

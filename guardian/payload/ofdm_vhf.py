@@ -180,6 +180,7 @@ class RadioAudioPipe:
 
     def __init__(self, profile, *, input_device, output_device,
                  ptt: Callable[[bool], None],
+                 audio_ptt: str = "",
                  tx_lead_ms: int = 300, tx_tail_ms: int = 100,
                  tx_guard_ms: int = 250, exact_ptt_timing: bool = False,
                  tx_scale: float = 1.0,
@@ -192,6 +193,7 @@ class RadioAudioPipe:
         self.input_device = input_device
         self.output_device = output_device
         self.ptt = ptt
+        self.audio_ptt = audio_ptt
         self.tx_lead = max(0.0, tx_lead_ms / 1000.0)
         self.tx_guard = max(0.0, tx_guard_ms / 1000.0)
         self.tx_tail = max(0.0, tx_tail_ms / 1000.0)
@@ -267,7 +269,7 @@ class RadioAudioPipe:
         self._sd.check_input_settings(device=self.input_device, samplerate=rate,
                                       channels=1)
         self._sd.check_output_settings(device=self.output_device, samplerate=rate,
-                                       channels=1)
+                                       channels=2 if self.audio_ptt else 1)
         self._stream = self._sd.InputStream(
             samplerate=rate, channels=1, device=self.input_device,
             blocksize=int(rate * 0.05), callback=self._on_audio,
@@ -281,6 +283,7 @@ class RadioAudioPipe:
             self._output_stream = _open_output_stream(
                 self._sd, device=self.output_device, sample_rate=rate,
                 blocksize=self.tx_write_chunk_frames,
+                channels=2 if self.audio_ptt else 1,
             )
         except Exception as exc:
             self._output_stream = None
@@ -808,6 +811,7 @@ class RadioAudioPipe:
                     device=self.output_device,
                     sample_rate=self.profile.sample_rate,
                     ptt=self.ptt,
+                    audio_ptt=self.audio_ptt,
                     lead_seconds=lead,
                     tail_seconds=tail,
                     guard_seconds=self.tx_guard,
@@ -865,6 +869,7 @@ class OfdmVhfBackend(PayloadBackend):
                   g2_tx_scale: float = 1.0,
                   audio_input=None, audio_output=None,
                   ptt: Callable[[bool], None] | None = None,
+                  audio_ptt: str = "",
                   ptt_turnaround_ms: int = 0,
                   on_log=None, on_qsy=None, on_receive_qsy=None, on_unqsy=None,
                   on_acquire=None, on_release=None, on_handoff_failed=None,
@@ -992,6 +997,7 @@ class OfdmVhfBackend(PayloadBackend):
         self.audio_input = audio_input
         self.audio_output = audio_output
         self.ptt = ptt or (lambda enabled: None)
+        self.audio_ptt = audio_ptt
         # PTT turnaround is what dominates how long an answer may take, so the
         # ARQ timeouts are built from it rather than from a round number. The
         # keying delay both stations negotiated is exactly that quantity.
@@ -1049,6 +1055,7 @@ class OfdmVhfBackend(PayloadBackend):
             input_device=resolve_device(self.audio_input, "input"),
             output_device=resolve_device(self.audio_output, "output"),
             ptt=self.ptt,
+            audio_ptt=self.audio_ptt,
             tx_lead_ms=self.tx_lead_ms,
             tx_tail_ms=self.tx_tail_ms,
             tx_guard_ms=self.tx_guard_ms,

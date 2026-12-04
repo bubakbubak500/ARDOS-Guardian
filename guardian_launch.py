@@ -154,6 +154,8 @@ def _run_qt_self_test() -> None:
         ble_client = importlib.import_module(f"bleak.backends.{ble_backend}.client")
         ble_scanner = importlib.import_module(f"bleak.backends.{ble_backend}.scanner")
         from guardian.guard_mesh import GuardianStatus
+        import hid
+        assert callable(hid.enumerate)
         assert len(GuardianStatus().encode(0)) == 20
         if sys.platform != "win32":
             application = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -172,6 +174,7 @@ def _run_qt_self_test() -> None:
             + platform_report +
             f"BLE client={ble_client.__name__}\n"
             f"BLE scanner={ble_scanner.__name__}\n"
+            f"C-Media HID={hid.__name__}\n"
         )
     except BaseException:
         report = "\n".join(_native_module_diagnostics()) + "\n" + traceback.format_exc()

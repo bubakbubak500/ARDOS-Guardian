@@ -44,6 +44,7 @@ from .protocol import (
     max_note_length,
 )
 from .radio import Channel, ChannelPlan, ChannelScanner, make_driver
+from .radio.digirig import AUDIO_PTT
 from .radio.bands import band_for, same_band
 from .radio.presets import DUMMY_MODEL, find_executable
 from .radio.rigctld_launcher import RigctldProcess
@@ -1243,6 +1244,7 @@ class Operations:
     def is_no_cat_radio(self) -> bool:
         return (
             self.config.radio_backend == "vox"
+            or (self.config.radio_backend == "digirig" and not self.config.digirig_cat)
             or (
                 self.config.radio_backend == "hamlib"
                 and int(self.config.rig_model or 0) == DUMMY_MODEL
@@ -1253,7 +1255,7 @@ class Operations:
         """Whether this backend can read and change the physical radio dial."""
         return (
             self.config.radio_backend
-            in {"hamlib", "guardian_k5", "guardian_k61"}
+            in {"hamlib", "guardian_k5", "guardian_k61", "digirig"}
             and not self.is_no_cat_radio()
         )
 
@@ -1538,6 +1540,11 @@ class Operations:
             c.rigctld_path,
             c.ptt_line,
             c.ptt_type,
+            c.digirig_ptt,
+            c.digirig_hid_path,
+            c.digirig_cat,
+            c.digirig_flrig_host,
+            c.digirig_flrig_port,
         )
 
     def reconfigure_radio(self) -> bool:
@@ -1677,7 +1684,7 @@ class Operations:
             sd.check_output_settings(
                 device=output,
                 samplerate=selected_profile.sample_rate,
-                channels=1,
+                channels=2 if self.config.digirig_playback() else 1,
             )
             return transmit_waveform(
                 sd,
@@ -1685,6 +1692,7 @@ class Operations:
                 device=output,
                 sample_rate=selected_profile.sample_rate,
                 ptt=self._payload_ptt,
+                audio_ptt=self.config.digirig_playback(),
                 lead_seconds=max(
                     self.config.ofdm_tx_lead_ms / 1000.0,
                     PTT_LEAD_SECONDS,
@@ -2436,6 +2444,7 @@ class Operations:
                     device=output,
                     sample_rate=profile.sample_rate,
                     ptt=self._payload_ptt,
+                    audio_ptt=self.config.digirig_playback(),
                     lead_seconds=max(
                         self.config.ofdm_tx_lead_ms / 1000.0,
                         PTT_LEAD_SECONDS,
@@ -2735,6 +2744,7 @@ class Operations:
             input_device=resolve_device(self.config.audio_input, "input"),
             output_device=resolve_device(self.config.audio_output, "output"),
             ptt=self._payload_ptt,
+            audio_ptt=self.config.digirig_playback(),
             codec=codec,
             tx_lead_ms=self.config.ofdm_tx_lead_ms,
             tx_tail_ms=self.config.ofdm_tx_tail_ms,
@@ -2899,6 +2909,7 @@ class Operations:
             input_device=resolve_device(self.config.audio_input, "input"),
             output_device=resolve_device(self.config.audio_output, "output"),
             ptt=self._payload_ptt,
+            audio_ptt=self.config.digirig_playback(),
             codec=codec,
             tx_lead_ms=self.config.ofdm_tx_lead_ms,
             tx_tail_ms=self.config.ofdm_tx_tail_ms,
@@ -3098,6 +3109,7 @@ class Operations:
             on_handoff_failed=self._payload_handoff_failed,
             audio_input=c.audio_input,
             audio_output=c.audio_output,
+            audio_ptt=c.digirig_playback(),
             ptt=self._payload_ptt,
             ptt_turnaround_ms=self._payload_ptt_delay_ms,
             # Retain all established OFDM field names for the backend factory;
@@ -3243,14 +3255,30 @@ class Operations:
             opened: list[str] = []
             if not self.radio.is_open:
                 opened = self._open_radio()
+            if self.config.digirig_playback() in AUDIO_PTT:
+                output = resolve_device(self.config.audio_output, "output")
+                if not isinstance(output, int):
+                    raise RuntimeError(dual("Select a stereo Digirig audio output.",
+                                            "Vyberte stereofonní zvukový výstup Digirig."))
+                rate = 48_000
+                with self._radio_lock:
+                    transmit_waveform(
+                        _import_sounddevice(), np.zeros(round(hold * rate)),
+                        device=output, sample_rate=rate, ptt=self.radio.set_ptt,
+                        lead_seconds=0, tail_seconds=0, guard_seconds=0, audio_ptt="TONE",
+                    )
+                return dual(
+                    f"PTT test: a {hold:.1f} s tone played on the right channel. Check TX and RX on the radio.",
+                    f"Test PTT: na pravém kanálu zazněl tón po {hold:.1f} s. Ověřte TX a RX na rádiu.",
+                )
             # A VOX/serial backend can only read back the control line it just
             # asserted, so its "PTT on" says nothing about the transmitter.
             # Trusting it would turn a dead interface into a confident pass.
             confirms = bool(getattr(self.radio, "reports_ptt", False))
             with self._radio_lock:
                 keyed_reported = False
-                self.radio.set_ptt(True)
                 try:
+                    self.radio.set_ptt(True)
                     # Ask the rig what it thinks it is doing while it is keyed:
                     # a driver that accepts T 1 and transmits nothing is the
                     # interesting failure, and only the readback shows it.
@@ -3302,6 +3330,8 @@ class Operations:
                     else ""
                 )
             )
+        elif self.config.radio_backend == "digirig":
+            path = f"Digirig {self.config.digirig_ptt.upper()}"
         else:
             path = f"{self.config.ptt_line} on {self.config.cat_port or '?'}"
         self._log(
@@ -3554,6 +3584,7 @@ class Operations:
             sample_rate=modem.fs if hasattr(modem, "fs") else 48_000,
             input_device=input_device,
             output_device=output_device,
+            audio_ptt=self.config.digirig_playback(),
             diagnostic_audio_path=config_dir() / "last-bad-control.wav",
             on_log=lambda value: self._log(value, source="control"),
         )

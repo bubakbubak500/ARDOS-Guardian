@@ -35,7 +35,7 @@ class ArdopBackend(PayloadBackend):
     def __init__(self, *, callsign='N0CALL', on_log=None, on_qsy=None,
                  on_receive_qsy=None, on_unqsy=None, on_acquire=None,
                  on_release=None, audio_input=None, audio_output=None,
-                 ptt=None, ptt_turnaround_ms=0, ardop_tx_scale=1.0, **unused):
+                 ptt=None, ptt_turnaround_ms=0, ardop_tx_scale=1.0, audio_ptt="", **unused):
         self.callsign = callsign
         self.on_log = on_log or (lambda text: None)
         self.on_qsy, self.on_receive_qsy = on_qsy, on_receive_qsy
@@ -43,7 +43,7 @@ class ArdopBackend(PayloadBackend):
         self.on_acquire, self.on_release = on_acquire, on_release
         self.audio_args = dict(audio_input=audio_input, audio_output=audio_output,
                                ptt=ptt, turnaround_ms=ptt_turnaround_ms,
-                               tx_scale=ardop_tx_scale)
+                               tx_scale=ardop_tx_scale, audio_ptt=audio_ptt)
         self._lock = threading.Lock()
         self._cancelled = threading.Event()
         self._active_id = None

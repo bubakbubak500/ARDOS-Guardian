@@ -58,6 +58,7 @@ def _make_ofdm(*, on_log=None, on_qsy=None, on_receive_qsy=None, on_unqsy=None,
                g2_adaptive_mcs=False, g2_tx_scale=1.0, g2_automatic=True,
                radio_backend="", radio_model="",
                audio_input=None, audio_output=None, ptt=None, ptt_turnaround_ms=0,
+               audio_ptt="",
                **_unused):
     """Build the Guardian SC-FTN backend. Takes no ``vara``."""
     return OfdmVhfBackend(
@@ -92,6 +93,7 @@ def _make_ofdm(*, on_log=None, on_qsy=None, on_receive_qsy=None, on_unqsy=None,
         audio_input=audio_input,
         audio_output=audio_output,
         ptt=ptt,
+        audio_ptt=audio_ptt,
         ptt_turnaround_ms=ptt_turnaround_ms,
         on_log=on_log,
         on_qsy=on_qsy,

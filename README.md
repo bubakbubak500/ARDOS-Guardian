@@ -45,6 +45,8 @@ Guardian is the Windows and Linux station console and the common mailbox for thi
 
 The handheld firmwares are optional. Guardian also supports Hamlib, serial PTT and operator-controlled no-CAT setups. **Check the exact radio and chip variant before flashing any firmware.** Each firmware release repository provides its own compatibility notes.
 
+**Digirig / FLRig** in Radio settings supports Digirig Mobile, Lite, DR-891 and the VOX PTT Cable. Available methods include serial RTS/DTR, C-Media GPIO3, right-channel tone and stereo VOX. Optional CAT tuning and PTT can be delegated to FLRig. See the [Digirig setup notes](docs/RELEASE_NOTES_1.2.16.md) for the controls available on each model.
+
 ### How the pieces fit
 
 ```text

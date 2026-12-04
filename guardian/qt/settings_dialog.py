@@ -41,6 +41,7 @@ from ..install.dependencies import find_vara_fm, find_vara_hf
 from ..install.hamlib_installer import existing_rigctld
 from ..modem.audio import match_device_name, scan_audio_devices
 from ..protocol import MAX_PTT_DELAY_MS, PTT_DELAY_STEP_MS
+from ..radio.digirig import AUDIO_PTT, SERIAL_PTT, list_gpio_devices
 from ..radio.presets import CURATED, load_hamlib_models
 from ..radio.usb_serial import list_serial_ports, port_device
 from .theme import ThemePreference
@@ -357,9 +358,9 @@ class SettingsDialog(QDialog):
             tr("settings.radio"),
             dual(
                 "Choose how Guardian keys and tunes the radio. Hamlib uses "
-                "rigctld; VOX uses only an RTS/DTR serial PTT line.",
+                "rigctld. Digirig supports serial, USB GPIO and audio PTT.",
                 "Zvolte způsob klíčování a ladění rádia. Hamlib používá rigctld; "
-                "VOX používá pouze sériovou linku PTT RTS/DTR.",
+                "Digirig podporuje sériové, USB GPIO a zvukové PTT.",
             ),
         )
         self.manual_frequency = FrequencySpinBox()
@@ -370,6 +371,7 @@ class SettingsDialog(QDialog):
             dual("No radio control", "Bez řízení rádia"), "none"
         )
         self.radio_backend.addItem("Hamlib / rigctld", "hamlib")
+        self.radio_backend.addItem("Digirig / FLRig", "digirig")
         self.radio_backend.addItem(
             dual("VOX / serial PTT", "VOX / sériové PTT"), "vox"
         )
@@ -440,6 +442,31 @@ class SettingsDialog(QDialog):
         self.ptt_line = QComboBox()
         self.ptt_line.addItems(["RTS", "DTR"])
         self.ptt_line.setCurrentText(self.config.ptt_line)
+        self.digirig_ptt = QComboBox()
+        for label, method in (
+            ("RTS — Digirig Mobile", "RTS"),
+            (dual("DTR — compatible radio port", "DTR — kompatibilní port rádia"), "DTR"),
+            ("GPIO3 (RA-Board) — Lite / DR-891", "GPIO3"),
+            (dual("FLRig — CAT or FLRig PTT", "FLRig — CAT nebo PTT z FLRig"), "FLRIG"),
+            (dual("Right-channel PTT tone", "Tón PTT v pravém kanálu"), "TONE"),
+            (dual("VOX — audio on both channels", "VOX — zvuk v obou kanálech"), "VOX"),
+        ):
+            self.digirig_ptt.addItem(label, method)
+        self.digirig_ptt.setCurrentIndex(max(0, self.digirig_ptt.findData(self.config.digirig_ptt)))
+        self.digirig_hid = QComboBox()
+        self.digirig_hid.addItem("", self.config.digirig_hid_path)
+        gpio_row = QWidget()
+        gpio_layout = QHBoxLayout(gpio_row)
+        gpio_layout.setContentsMargins(0, 0, 0, 0)
+        gpio_layout.addWidget(self.digirig_hid, 1)
+        refresh_gpio = QPushButton(dual("Refresh USB", "Obnovit USB"))
+        refresh_gpio.clicked.connect(lambda: self._refresh_gpio_devices())
+        gpio_layout.addWidget(refresh_gpio)
+        self.digirig_cat = QCheckBox(dual("Read and tune the radio using FLRig",
+                                         "Číst a ladit rádio přes FLRig"))
+        self.digirig_cat.setChecked(self.config.digirig_cat)
+        self.digirig_flrig_host = QLineEdit(self.config.digirig_flrig_host)
+        self.digirig_flrig_port = _spin(1, 65_535, self.config.digirig_flrig_port)
         self.guardian_ptt_mode = QComboBox()
         self.guardian_ptt_mode.addItems(["AIOC", "RTS", "DTR"])
         self.guardian_ptt_mode.setCurrentText(
@@ -503,6 +530,16 @@ class SettingsDialog(QDialog):
         form.addRow(dual("rigctld executable", "Program rigctld"), self.rigctld_path)
         form.addRow(dual("Hamlib PTT via", "PTT přes (Hamlib)"), self.ptt_type)
         form.addRow(dual("VOX PTT line", "Linka PTT pro VOX"), self.ptt_line)
+        form.addRow(dual("Digirig PTT", "PTT Digirig"), self.digirig_ptt)
+        form.addRow(dual("C-Media USB device", "Zařízení USB C-Media"), gpio_row)
+        form.addRow("CAT", self.digirig_cat)
+        form.addRow(dual("FLRig host", "Adresa FLRig"), self.digirig_flrig_host)
+        form.addRow(dual("FLRig port", "Port FLRig"), self.digirig_flrig_port)
+        self._radio_form = form
+        self._digirig_gpio_row = gpio_row
+        self._serial_port_row = cat_port_row
+        self._hamlib_rows = (radio_picker, self.cat_baud, self.rigctld_host,
+                             self.rigctld_port, self.rigctld_path, self.ptt_type, self.ptt_line)
         self.guardian_ptt_mode_label = QLabel(
             dual("Guardian PTT wiring", "Zapojení PTT Guardian")
         )
@@ -579,6 +616,8 @@ class SettingsDialog(QDialog):
         self.radio_backend.currentIndexChanged.connect(
             self._sync_radio_backend_rows
         )
+        self.digirig_ptt.currentIndexChanged.connect(self._sync_radio_backend_rows)
+        self.digirig_cat.toggled.connect(self._sync_radio_backend_rows)
         self._sync_radio_backend_rows(self.radio_backend.currentIndex())
 
         # Proving that keying works is the one thing this page cannot tell you
@@ -641,12 +680,47 @@ class SettingsDialog(QDialog):
         backend = self.radio_backend.currentData()
         guardian = backend in {"guardian_k5", "guardian_k61"}
         vox = backend == "vox"
+        digirig = backend == "digirig"
+        method = self.digirig_ptt.currentData()
+        flrig = digirig and (self.digirig_cat.isChecked() or method == "FLRIG")
+        gpio = digirig and method == "GPIO3"
         self.guardian_radio_model.setVisible(guardian)
         self.guardian_radio_model_label.setVisible(guardian)
-        self.vox_radio_model.setVisible(vox)
-        self.vox_radio_model_label.setVisible(vox)
+        self.vox_radio_model.setVisible(vox or digirig)
+        self.vox_radio_model_label.setVisible(vox or digirig)
+        self.vox_radio_model_label.setText(dual("Radio model", "Model rádia") if digirig
+                                           else dual("VOX radio model", "Model rádia VOX"))
+        self.vox_radio_model.setPlaceholderText(dual("Optional radio model", "Volitelný model rádia"))
         self.guardian_ptt_mode.setVisible(guardian)
         self.guardian_ptt_mode_label.setVisible(guardian)
+        for widget in self._hamlib_rows:
+            self._radio_form.setRowVisible(widget, not digirig)
+        self._radio_form.setRowVisible(self._serial_port_row, not digirig or method in SERIAL_PTT)
+        self._radio_form.setRowVisible(self.digirig_ptt, digirig)
+        self._radio_form.setRowVisible(self._digirig_gpio_row, gpio)
+        self._radio_form.setRowVisible(self.digirig_cat, digirig)
+        self._radio_form.setRowVisible(self.digirig_flrig_host, flrig)
+        self._radio_form.setRowVisible(self.digirig_flrig_port, flrig)
+        if gpio:
+            self._refresh_gpio_devices()
+
+    def _refresh_gpio_devices(self, selected: str | None = None) -> None:
+        if selected is None:
+            selected = self.digirig_hid.currentData()
+        self.digirig_hid.clear()
+        self.digirig_hid.addItem(dual("Select C-Media device…", "Vyberte zařízení C-Media…"), "")
+        try:
+            devices = list_gpio_devices()
+        except (RuntimeError, OSError) as exc:
+            self.digirig_hid.setToolTip(str(exc))
+        else:
+            self.digirig_hid.setToolTip("")
+            for label, path in devices:
+                self.digirig_hid.addItem(label, path)
+        if selected and self.digirig_hid.findData(selected) < 0:
+            self.digirig_hid.addItem(dual("Saved USB device (unavailable)",
+                                         "Uložené zařízení USB (nedostupné)"), selected)
+        self.digirig_hid.setCurrentIndex(max(0, self.digirig_hid.findData(selected)))
 
     # --- radio profiles --------------------------------------------------- #
     def _refresh_radio_profiles(self, selected: str = "") -> None:
@@ -673,7 +747,7 @@ class SettingsDialog(QDialog):
             radio = self.radio_model.currentText().strip()
         elif backend in {"guardian_k5", "guardian_k61"}:
             radio = self.guardian_radio_model.text().strip()
-        elif backend == "vox":
+        elif backend in {"vox", "digirig"}:
             radio = self.vox_radio_model.text().strip()
         else:
             radio = ""
@@ -688,6 +762,11 @@ class SettingsDialog(QDialog):
             "rigctld_path": self.rigctld_path.text() or "rigctld",
             "ptt_type": self.ptt_type.currentData(),
             "ptt_line": self.ptt_line.currentText(),
+            "digirig_ptt": self.digirig_ptt.currentData(),
+            "digirig_hid_path": self.digirig_hid.currentData() or "",
+            "digirig_cat": self.digirig_cat.isChecked(),
+            "digirig_flrig_host": self.digirig_flrig_host.text().strip(),
+            "digirig_flrig_port": self.digirig_flrig_port.value(),
             "guardian_ptt_mode": self.guardian_ptt_mode.currentText(),
             "vara_ptt_delay_ms": self.vara_ptt_delay.value(),
             "ofdm_tx_lead_ms": self.ofdm_tx_lead.value(),
@@ -732,6 +811,11 @@ class SettingsDialog(QDialog):
             max(0, self.ptt_type.findData(str(values.get("ptt_type", "RIG")).upper()))
         )
         self.ptt_line.setCurrentText(str(values.get("ptt_line", "RTS")))
+        self.digirig_ptt.setCurrentIndex(max(0, self.digirig_ptt.findData(values.get("digirig_ptt", "RTS"))))
+        self._refresh_gpio_devices(str(values.get("digirig_hid_path", "") or ""))
+        self.digirig_cat.setChecked(bool(values.get("digirig_cat", False)))
+        self.digirig_flrig_host.setText(str(values.get("digirig_flrig_host", "127.0.0.1")))
+        self.digirig_flrig_port.setValue(int(values.get("digirig_flrig_port", 12345) or 12345))
         self.guardian_ptt_mode.setCurrentText(
             str(values.get("guardian_ptt_mode", "AIOC") or "AIOC").upper()
         )
@@ -836,6 +920,11 @@ class SettingsDialog(QDialog):
         """The bare device from the picker, without its description."""
         return port_device(self.cat_port.currentText().strip())
 
+    def _active_digirig_flrig(self) -> bool:
+        return self.radio_backend.currentData() == "digirig" and (
+            self.digirig_cat.isChecked() or self.digirig_ptt.currentData() == "FLRIG"
+        )
+
     def _run_ptt_test(self) -> None:
         if self.operations is None:
             return
@@ -867,7 +956,7 @@ class SettingsDialog(QDialog):
             else self.guardian_radio_model.text().strip()
             if backend in {"guardian_k5", "guardian_k61"}
             else self.vox_radio_model.text().strip()
-            if backend == "vox"
+            if backend in {"vox", "digirig"}
             else ""
         )
         return (
@@ -883,6 +972,13 @@ class SettingsDialog(QDialog):
             or self.rigctld_port.value() != self.config.rigctld_port
             or self.rigctld_path.text() != self.config.rigctld_path
             or self.ptt_line.currentText() != self.config.ptt_line
+            or self.digirig_ptt.currentData() != self.config.digirig_ptt
+            or (self.digirig_hid.currentData() or "") != self.config.digirig_hid_path
+            or self.digirig_cat.isChecked() != self.config.digirig_cat
+            or self.digirig_flrig_host.text().strip() != self.config.digirig_flrig_host
+            or self.digirig_flrig_port.value() != self.config.digirig_flrig_port
+            or (backend == "digirig"
+                and self.audio_output.currentText().strip() != self.config.audio_output)
             or self.guardian_ptt_mode.currentText()
             != (getattr(self.config, "guardian_ptt_mode", "AIOC") or "AIOC")
             or self.ptt_type.currentData() != (self.config.ptt_type or "RIG").upper()
@@ -1511,7 +1607,9 @@ class SettingsDialog(QDialog):
                     "Při řízení přes Hamlib vyberte podporovaný model rádia.",
                 )
             )
-        if self.radio_backend.currentData() in {"guardian_k5", "guardian_k61", "vox"}:
+        backend = self.radio_backend.currentData()
+        digirig_method = self.digirig_ptt.currentData() if backend == "digirig" else ""
+        if backend in {"guardian_k5", "guardian_k61", "vox"} or digirig_method in SERIAL_PTT:
             if not self.selected_cat_port():
                 errors.append(
                     dual(
@@ -1519,7 +1617,15 @@ class SettingsDialog(QDialog):
                         "Vyberte sériový port pro zvolenou cestu rádia/PTT.",
                     )
                 )
-        executable_fields = [("rigctld", self.rigctld_path)]
+        if digirig_method == "GPIO3" and not self.digirig_hid.currentData():
+            errors.append(dual("Select the Digirig C-Media USB device for GPIO3 PTT.",
+                               "Pro PTT přes GPIO3 vyberte zařízení USB C-Media."))
+        if self._active_digirig_flrig() and not self.digirig_flrig_host.text().strip():
+            errors.append(dual("FLRig host cannot be empty.", "Adresa FLRig nesmí být prázdná."))
+        if digirig_method in AUDIO_PTT and not self.audio_output.currentText().strip():
+            errors.append(dual("Select a stereo Digirig audio output for audio PTT.",
+                               "Pro zvukové PTT vyberte stereofonní zvukový výstup Digirig."))
+        executable_fields = [] if backend == "digirig" else [("rigctld", self.rigctld_path)]
         if uses_vara:
             executable_fields.extend((("VARA FM", self.vara_fm_path),
                                       ("VARA HF", self.vara_hf_path)))
@@ -1547,8 +1653,23 @@ class SettingsDialog(QDialog):
                     and ports(self) & ports(second)):
                 errors.append(dual("The two VARA instances must use different TCP ports.",
                                    "Dvě instance VARA musí používat různé TCP porty."))
-            if (self.selected_cat_port() and self.selected_cat_port().upper() == second.selected_cat_port().upper()):
+            def active_serial(editor):
+                if (editor.radio_backend.currentData() == "digirig"
+                        and editor.digirig_ptt.currentData() not in SERIAL_PTT):
+                    return ""
+                return editor.selected_cat_port().upper()
+            if active_serial(self) and active_serial(self) == active_serial(second):
                 errors.append(dual("Each radio needs its own CAT/PTT port.", "Každé rádio potřebuje vlastní CAT/PTT port."))
+            if (self._active_digirig_flrig() and second._active_digirig_flrig()
+                    and host(self.digirig_flrig_host) == host(second.digirig_flrig_host)
+                    and self.digirig_flrig_port.value() == second.digirig_flrig_port.value()):
+                errors.append(dual("Each radio needs its own FLRig endpoint.",
+                                   "Každé rádio potřebuje vlastní adresu nebo port FLRig."))
+            if (self.radio_backend.currentData() == second.radio_backend.currentData() == "digirig"
+                    and self.digirig_ptt.currentData() == second.digirig_ptt.currentData() == "GPIO3"
+                    and self.digirig_hid.currentData() == second.digirig_hid.currentData()):
+                errors.append(dual("Each radio needs its own C-Media USB device.",
+                                   "Každé rádio potřebuje vlastní zařízení USB C-Media."))
             if (self.radio_backend.currentData() == second.radio_backend.currentData() == "hamlib"
                     and host(self.rigctld_host) == host(second.rigctld_host)
                     and self.rigctld_port.value() == second.rigctld_port.value()):
@@ -1562,6 +1683,7 @@ class SettingsDialog(QDialog):
                                        f"Vyberte pro rádia odlišná zařízení {direction}."))
             for number, editor in enumerate((self, second), 1):
                 if (editor.radio_backend.currentData() in {"none", "vox"}
+                        or (editor.radio_backend.currentData() == "digirig" and not editor.digirig_cat.isChecked())
                         or (editor.radio_backend.currentData() == "hamlib" and editor.radio_model.currentData() == 1)):
                     if editor.manual_frequency.value() <= 0:
                         errors.append(dual(f"Radio {number}: enter the actual dial frequency.",

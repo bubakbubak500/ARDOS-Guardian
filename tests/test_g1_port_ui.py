@@ -29,6 +29,31 @@ def _application() -> QApplication:
     return QApplication.instance() or QApplication([])
 
 
+def test_digirig_settings_expose_and_save_the_available_ptt_paths(monkeypatch) -> None:
+    _application()
+    config = StationConfig()
+    monkeypatch.setattr(config, "save", lambda: None)
+    monkeypatch.setattr("guardian.qt.settings_dialog.list_gpio_devices",
+                        lambda: [("Digirig Lite", "usb-lite")])
+    dialog = SettingsDialog(config, ThemePreference.SYSTEM)
+    try:
+        dialog.radio_backend.setCurrentIndex(dialog.radio_backend.findData("digirig"))
+        methods = {dialog.digirig_ptt.itemData(i) for i in range(dialog.digirig_ptt.count())}
+        assert methods == {"RTS", "DTR", "GPIO3", "FLRIG", "TONE", "VOX"}
+        dialog.digirig_ptt.setCurrentIndex(dialog.digirig_ptt.findData("GPIO3"))
+        assert dialog.validation_errors()
+        dialog.digirig_hid.setCurrentIndex(dialog.digirig_hid.findData("usb-lite"))
+        dialog.digirig_cat.setChecked(True)
+        dialog.digirig_flrig_port.setValue(12445)
+        assert dialog.apply()
+        assert config.radio_backend == "digirig"
+        assert config.digirig_ptt == "GPIO3"
+        assert config.digirig_hid_path == "usb-lite"
+        assert config.digirig_cat and config.digirig_flrig_port == 12445
+    finally:
+        dialog.close()
+
+
 def test_modem_workspace_displays_backend_overridden_2k7_geometry() -> None:
     _application()
     config = StationConfig(g2_bandwidth="2K7")

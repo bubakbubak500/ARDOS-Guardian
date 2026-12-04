@@ -10,6 +10,7 @@ from .bands import AMATEUR_BANDS, band_for, same_band
 from .base import RadioDriver, RadioState, NullRadio
 from .hamlib import HamlibRadio
 from .generic_vox import VoxRadio
+from .digirig import DigirigRadio
 from .guardian_handheld import GuardianK5Radio, GuardianK61Radio
 from .presets import DUMMY_MODEL
 from .scanner import Channel, ChannelPlan, ChannelScanner
@@ -37,6 +38,8 @@ def make_driver(cfg) -> RadioDriver:
         driver = VoxRadio(cfg.cat_port, ptt_line=cfg.ptt_line)
         driver.manual_frequency_hz = int(getattr(cfg, "manual_frequency_hz", 0) or 0)
         return driver
+    if backend == "digirig":
+        return DigirigRadio(cfg)
     if backend == "guardian_k5":
         return GuardianK5Radio(
             cfg.cat_port,
