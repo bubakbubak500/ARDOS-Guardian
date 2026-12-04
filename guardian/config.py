@@ -97,6 +97,11 @@ RADIO_PROFILE_FIELDS = (
     "rigctld_path",
     "ptt_type",
     "ptt_line",
+    "digirig_ptt",
+    "digirig_hid_path",
+    "digirig_cat",
+    "digirig_flrig_host",
+    "digirig_flrig_port",
     "guardian_ptt_mode",
     "vara_ptt_delay_ms",
     "ofdm_tx_lead_ms",
@@ -130,11 +135,11 @@ class StationConfig:
     dual_radio_enabled: bool = False
     second_radio: dict = field(default_factory=dict)
 
-    # Radio control backend: "hamlib" (rigctld) | "vox" (serial PTT) | "none"
+    # Radio control backend, selected independently for each radio.
     radio_backend: str = "none"
     radio: str = ""               # human-readable model name, e.g. "IC-7300"
     rig_model: int = 0            # Hamlib rig model id, e.g. 3073 for IC-7300
-    cat_port: str = ""            # COM port for rigctld (-r) or VOX serial PTT
+    cat_port: str = ""            # Serial device for rigctld, UART, or direct PTT
     cat_baud: int = 0             # 0 = let Hamlib decide
 
     # rigctld TCP endpoint (Guardian talks to rigctld, not the radio directly)
@@ -145,6 +150,13 @@ class StationConfig:
 
     # VOX / dumb-radio PTT (only used when radio_backend == "vox")
     ptt_line: str = "RTS"         # "RTS" | "DTR" | "AIOC"
+
+    # Digirig Mobile, Lite, DR-891 and the analog VOX PTT cable.
+    digirig_ptt: str = "RTS"      # RTS | DTR | GPIO3 | FLRIG | TONE | VOX
+    digirig_hid_path: str = ""
+    digirig_cat: bool = False
+    digirig_flrig_host: str = "127.0.0.1"
+    digirig_flrig_port: int = 12345
 
     # One COM-port owner handles UART and PTT for Guardian K5/K61 firmware.
     # AIOC is the safe complementary DTR && !RTS sequence; plain active-high
@@ -637,7 +649,7 @@ class StationConfig:
     def radio_channel_profile(self) -> dict:
         """All independently configurable radio, modem and audio settings."""
         prefixes = ("radio", "rig", "cat_", "ptt_", "guardian_ptt", "vara_",
-                    "audio_", "ofdm_", "g2_", "ardop_")
+                    "audio_", "ofdm_", "g2_", "ardop_", "digirig_")
         extra = {"manual_frequency_hz", "control_modem", "control_channel", "payload_backend"}
         return {key: value for key, value in asdict(self).items()
                 if key.startswith(prefixes) or key in extra}
@@ -649,14 +661,21 @@ class StationConfig:
         saved = self.second_radio if isinstance(self.second_radio, dict) else {}
         if not saved:
             saved = dict(allowed)
-            saved.update(cat_port="", audio_input="", audio_output="",
-                         rigctld_port=4534, manual_frequency_hz=0,
+            saved.update(cat_port="", audio_input="", audio_output="", digirig_hid_path="",
+                         rigctld_port=4534, digirig_flrig_port=12346, manual_frequency_hz=0,
                          vara_cmd_port=8400, vara_data_port=8401,
                          vara_fm_cmd_port=8400, vara_fm_data_port=8401,
                          vara_hf_cmd_port=8400, vara_hf_data_port=8401)
         values.update({key: value for key, value in saved.items() if key in allowed})
         values.update(dual_radio_enabled=False, second_radio={})
         return StationConfig(**values).enforce_production_policy()
+
+    def digirig_playback(self) -> str:
+        """Stereo routing for the data and PTT pins of a Digirig audio jack."""
+        if self.radio_backend != "digirig":
+            return ""
+        method = str(self.digirig_ptt or "").strip().upper()
+        return method if method in {"TONE", "VOX"} else "LEFT"
 
     # --- Radio profiles --------------------------------------------------
     def radio_profile(self) -> dict:

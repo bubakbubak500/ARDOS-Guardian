@@ -14,11 +14,12 @@ REPLY_QUIET_SECONDS = TX_GUARD_SECONDS + TX_TAIL_SECONDS + 0.05
 
 class AudioSession:
     def __init__(self, engine, *, audio_input=None, audio_output=None,
-                 ptt=None, turnaround_ms=0, tx_scale=1.0, cancelled=None):
+                 ptt=None, turnaround_ms=0, tx_scale=1.0, cancelled=None, audio_ptt=""):
         self.engine = engine
         self.input = audio_input
         self.output = audio_output
         self.ptt = ptt or (lambda state: None)
+        self.audio_ptt = audio_ptt
         self.lead = max(0.15, turnaround_ms / 1000)
         self.tx_scale = min(1.0, max(0.01, tx_scale))
         self.cancelled = cancelled
@@ -85,7 +86,7 @@ class AudioSession:
                     self.sd, wave * self.tx_scale, sample_rate=48000,
                     device=self.out_device, ptt=self.ptt,
                     lead_seconds=self.lead, tail_seconds=TX_TAIL_SECONDS,
-                    guard_seconds=TX_GUARD_SECONDS)
+                    guard_seconds=TX_GUARD_SECONDS, audio_ptt=self.audio_ptt)
                 self.engine.finish_transmit(int((time.monotonic() - started) * 48000))
             finally:
                 self.sending = False

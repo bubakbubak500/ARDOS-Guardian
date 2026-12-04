@@ -1145,6 +1145,7 @@ class GuardianMainWindow(QMainWindow):
             self.runtime.config.audio_input,
             self.runtime.config.audio_output,
             self.runtime.config.active_modem(),
+            self.runtime.config.digirig_playback(),
             (self.runtime.config.ardop_tx_percent
              if self.runtime.config.active_modem() == "ardop500" else None),
         ]
@@ -1170,6 +1171,7 @@ class GuardianMainWindow(QMainWindow):
                 self.runtime.config.audio_input,
                 self.runtime.config.audio_output,
                 self.runtime.config.active_modem(),
+                self.runtime.config.digirig_playback(),
                 (self.runtime.config.ardop_tx_percent
                  if self.runtime.config.active_modem() == "ardop500" else None),
             ]
