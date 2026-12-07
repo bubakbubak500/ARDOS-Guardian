@@ -23,9 +23,8 @@ import time
 import zlib
 from typing import Callable
 
-from ..callsigns import normalize_address
+from ..callsigns import MAX_CALLSIGN_LENGTH, normalize_address
 from ..protocol import (
-    MAX_CONTROL_FRAME_BYTES,
     ControlFrame,
     Flags,
     FrameType,
@@ -1095,12 +1094,13 @@ class DiscoveryEngine:
         if not self.can_transmit:
             self._event("suppressed", self.callsign, frame.destination, f"{kind} in {self.mode} mode")
             return False
-        if len(frame.encode()) > MAX_CONTROL_FRAME_BYTES:
+        if any(len(address) > MAX_CALLSIGN_LENGTH
+               for address in (frame.source, frame.destination, frame.next_hop)):
             self._event(
                 "oversize",
                 self.callsign,
                 frame.destination,
-                f"{kind} exceeds {MAX_CONTROL_FRAME_BYTES} bytes",
+                f"{kind} address exceeds {MAX_CALLSIGN_LENGTH} characters",
             )
             return False
         cutoff = self._now - 60.0

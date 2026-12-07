@@ -1,3 +1,5 @@
+import pytest
+
 from guardian.config import StationConfig
 from guardian.protocol import ControlFrame, FrameType
 from guardian.routing import (
@@ -340,17 +342,23 @@ def test_denylist_and_frame_budget_prevent_untrusted_or_excess_transmit() -> Non
     assert any(event.kind == "limited" for event in engine.events)
 
 
-def test_oversize_discovery_identity_is_refused_before_transport() -> None:
+@pytest.mark.parametrize("source_length", [16, 17])
+def test_discovery_uses_the_full_address_budget(source_length) -> None:
     sent = []
     engine = DiscoveryEngine(
-        "ABCDEFGHIJKLMNOP",
+        "A" * source_length,
         sent.append,
         mode=DISCOVERY_ASSISTED,
     )
     engine.tick(1)
     assert engine.start("QRSTUVWXYZABCDEF", query_id=4) is not None
-    assert sent == []
-    assert any(event.kind == "oversize" for event in engine.events)
+    if source_length == 16:
+        assert len(sent) == 1
+        assert ControlFrame.decode(sent[0].encode()).source == "A" * 16
+        assert sent[0].destination == "QRSTUVWXYZABCDEF"
+    else:
+        assert sent == []
+        assert any(event.kind == "oversize" for event in engine.events)
 
 
 def test_approved_live_route_precedes_topology_but_never_manual_override() -> None:
