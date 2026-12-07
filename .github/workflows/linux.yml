@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
+    container: python:3.12-bookworm
     timeout-minutes: 30
     steps:
       - name: Check out source
@@ -20,16 +21,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
       - name: Install native and Qt prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes build-essential libjxl-tools libportaudio2 libdbus-1-3 \
+          apt-get update
+          apt-get install --yes --no-install-recommends build-essential libjxl-tools libportaudio2 libdbus-1-3 \
             libgl1 libegl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 \
             libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
             libxcb-render-util0 libxcb-randr0 libxcb-shape0 libxcb-xfixes0
@@ -49,7 +44,9 @@ jobs:
           GUARDIAN_CJXL: /usr/bin/cjxl
           GUARDIAN_DJXL: /usr/bin/djxl
           GUARDIAN_JPEGXL_LICENSE: /usr/share/doc/libjxl-tools/copyright
-        run: bash build_linux.sh
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash build_linux.sh
 
       - name: Upload Linux distribution
         uses: actions/upload-artifact@v4

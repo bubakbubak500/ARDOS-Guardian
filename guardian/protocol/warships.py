@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from enum import IntEnum
 import re
 
+from ..callsigns import normalize_address
+
 from .frames import ControlFrame, FrameType, Priority, Flags
 
 
@@ -67,8 +69,8 @@ class Event:
     def frame(self, source, destination, session):
         self.validate()
         for call in (source, destination):
-            if not re.fullmatch(r"[A-Z0-9/]{1,9}", call):
-                raise ValueError("Callsign must have 1–9 ASCII characters")
+            if not call or normalize_address(call) != call:
+                raise ValueError("Invalid Guardian callsign")
         return ControlFrame(type=FrameType.WARSHIPS, source=source, destination=destination,
                             message_id=session, priority=Priority.ROUTINE, ttl=1, flags=Flags.NONE,
                             next_hop=f"W1{int(self.op):X}{self.turn:02X}{self.a:02X}{self.b:02X}")

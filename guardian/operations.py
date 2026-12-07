@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .ardos_cz import HELD_STATES
+from .callsigns import normalize_address
 from .config import G2_MAX_TX_SCALE, StationConfig, config_dir
 from .install.dependencies import find_vara_fm, find_vara_hf
 from .i18n import dual
@@ -541,6 +542,15 @@ class Operations:
             )
             return
         self.net.callsign = self.config.callsign.strip().upper()
+        if (self.vara.connected and self.vara.state.link_state == "DISCONNECTED"
+                and self.net.callsign != "NOCALL"
+                and self.vara.state.mycall != self.net.callsign):
+            try:
+                self.vara.set_mycall(self.net.callsign)
+            except (OSError, ValueError) as exc:
+                self._log(dual(f"VARA could not set the new callsign: {exc}",
+                               f"Ve VARA se nepodařilo nastavit novou značku: {exc}"),
+                          LogLevel.ERROR, source="vara")
         self.net.auto_route = self.config.auto_route
         self.net.relay = self.config.auto_relay
         self.net.configure_discovery(
@@ -1718,7 +1728,7 @@ class Operations:
                 "Před spuštěním Auto Tune vyberte SC-FTN.",
             )
             return False
-        target = str(peer or "").strip().upper()
+        target = normalize_address(peer or "")
         selected_mode = (
             CalibrationMode.FULL
             if str(mode).strip().lower() == CalibrationMode.FULL.value

@@ -390,6 +390,10 @@ TRANSLATIONS: dict[str, tuple[str, str]] = {
         "Enter a destination.",
         "Zadejte cílovou stanici.",
     ),
+    "callsign.invalid": (
+        "Enter a valid address of up to 16 characters, for example OK1ABC/M, OK1ABC/P or OK1ABC-10.",
+        "Zadejte platnou adresu o délce nejvýše 16 znaků, například OK1ABC/M, OK1ABC/P nebo OK1ABC-10.",
+    ),
     "compose.attach_error": ("Attachment", "Příloha"),
     "compose.large_rf": (" · large for RF", " · velké pro rádiový přenos"),
     "compose.attachment_summary": (

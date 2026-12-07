@@ -42,11 +42,11 @@ def test_compose_queues_real_bundle_and_mail_workspace_reads_it(tmp_path) -> Non
     _application()
     runtime = ShellRuntime()
     runtime.mailstore = MessageStore(tmp_path / "mail")
-    runtime.config.callsign = "OK7PS"
+    runtime.config.callsign = "OK7PS/M"
     dialog = ComposeDialog(runtime)
     workspace = MailWorkspace(runtime)
     try:
-        dialog.destination.setText("OK1AAA")
+        dialog.destination.setText("ok1aaa-10")
         dialog.subject.setText("Readiness")
         dialog.body.setPlainText("Station ready.")
         dialog._queue()
@@ -55,7 +55,8 @@ def test_compose_queues_real_bundle_and_mail_workspace_reads_it(tmp_path) -> Non
         assert len(messages) == 1
         saved = runtime.mailstore.get(messages[0]["msg_id"])
         assert saved is not None
-        assert saved.final_dest == "OK1AAA"
+        assert saved.source == "OK7PS/M"
+        assert saved.final_dest == "OK1AAA-10"
         assert saved.body == "Station ready."
 
         workspace.folders.setCurrentRow(1)

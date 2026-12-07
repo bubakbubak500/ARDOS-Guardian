@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Signal, Qt
@@ -28,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..callsigns import modem_address, normalize_address
 from ..config import (
     SC_FTN_BANDWIDTHS,
     SC_FTN_WAVEFORM,
@@ -47,9 +47,6 @@ from ..radio.usb_serial import list_serial_ports, port_device
 from .theme import ThemePreference
 from .inputs import FrequencySpinBox, UppercaseLineEdit, callsign_list
 from .window_geometry import fit_dialog_to_screen
-
-_CALLSIGN = re.compile(r"^[A-Z0-9/]{3,16}$")
-
 
 def _spin(minimum: int, maximum: int, value: int) -> QSpinBox:
     widget = QSpinBox()
@@ -297,7 +294,6 @@ class SettingsDialog(QDialog):
             ),
         )
         self.callsign = UppercaseLineEdit(self.config.callsign)
-        self.callsign.setMaxLength(16)
         self.callsign.setPlaceholderText("OK1AAA")
         self.operator_name = QLineEdit(self.config.operator_name)
         form.addRow(dual("Callsign", "Volací značka"), self.callsign)
@@ -1581,21 +1577,16 @@ class SettingsDialog(QDialog):
                 server_url(self.ardos_cz_url.text())
             except ValueError as exc:
                 errors.append(str(exc))
-        callsign = self.callsign.text().strip().upper()
-        if self.payload_backend.currentData() == "ardop":
+        callsign = normalize_address(self.callsign.text(), minimum=3)
+        if not callsign:
+            errors.append(tr("callsign.invalid"))
+        elif self.payload_backend.currentData() == "ardop":
             try:
                 from ..ardop import Engine
-                with Engine(callsign):
+                with Engine(modem_address(callsign)):
                     pass
             except (ValueError, RuntimeError, OSError) as exc:
                 errors.append(f"ARDOP: {exc}")
-        if callsign != "NOCALL" and not _CALLSIGN.fullmatch(callsign):
-            errors.append(
-                dual(
-                    "Callsign must contain 3–16 letters, digits or '/' characters.",
-                    "Volací značka musí obsahovat 3–16 písmen, číslic nebo znak '/'.",
-                )
-            )
         if not self.rigctld_host.text().strip():
             errors.append(dual("rigctld host cannot be empty.", "Adresa rigctld nesmí být prázdná."))
         if uses_vara and not self.vara_host.text().strip():

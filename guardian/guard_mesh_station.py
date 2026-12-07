@@ -9,10 +9,10 @@ from __future__ import annotations
 from dataclasses import asdict, replace
 from copy import deepcopy
 import math
-import re
 import time
 
 from . import __version__
+from .callsigns import normalize_address
 from .config import RADIO_PROFILE_FIELDS
 from .services import RadioSnapshot
 from .session import SessionState
@@ -399,12 +399,13 @@ def execute_control(runtime, action: str, request: dict) -> dict:
     if request.keys() - allowed:
         raise ControlError("invalid_request", "Unsupported control fields")
     if action == "calibration.start":
-        peer, mode = request.get("peer"), request.get("mode", "quick")
-        if not isinstance(peer, str) or not re.fullmatch(r"[A-Za-z0-9/-]{1,16}", peer):
+        requested, mode = request.get("peer"), request.get("mode", "quick")
+        peer = normalize_address(requested) if isinstance(requested, str) else ""
+        if not peer:
             raise ControlError("invalid_request", "peer must be a 1..16 character callsign")
         if mode not in {"quick", "full"}:
             raise ControlError("invalid_request", "mode must be quick or full")
-        if peer.upper() == radio.config.callsign.strip().upper():
+        if peer == radio.config.callsign.strip().upper():
             raise ControlError("invalid_request", "peer must be another station")
     elif action == "radio.tune":
         frequency_hz, mode = request.get("frequency_hz"), request.get("mode")
@@ -449,7 +450,7 @@ def execute_control(runtime, action: str, request: dict) -> dict:
     elif action == "scanner.stop":
         accepted = radio.stop_scanner() or radio.scanner is None
     elif action == "calibration.start":
-        accepted = radio.start_station_calibration(peer.upper(), mode)
+        accepted = radio.start_station_calibration(peer, mode)
         state = "pending"
     elif action == "calibration.cancel":
         accepted = radio.cancel_station_calibration()

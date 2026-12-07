@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable
 
+from ..callsigns import modem_address
+
 
 class TransferResult(Enum):
     """Outcome of waiting for VARA to consume and transmit a data write."""
@@ -211,15 +213,16 @@ class VaraClient:
             self._last_command = command
 
     def set_mycall(self, callsign: str) -> None:
-        self.state.mycall = callsign.upper()
-        self.send_command(f"MYCALL {self.state.mycall}")
+        callsign = callsign.strip().upper()
+        self.send_command(f"MYCALL {modem_address(callsign)}")
+        self.state.mycall = callsign
 
     def listen(self, on: bool = True) -> None:
         self.send_command(f"LISTEN {'ON' if on else 'OFF'}")
 
     def connect_to(self, target: str) -> None:
         """Initiate a VARA link to the agreed next hop."""
-        self.send_command(f"CONNECT {self.state.mycall} {target.upper()}")
+        self.send_command(f"CONNECT {modem_address(self.state.mycall)} {modem_address(target)}")
 
     def abort(self) -> None:
         self.send_command("ABORT")

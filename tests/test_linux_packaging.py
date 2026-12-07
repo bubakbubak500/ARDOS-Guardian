@@ -44,6 +44,7 @@ def _spec(monkeypatch, tmp_path, platform, **environment):
         return [package]
     hooks.collect_all = collect_all
     hooks.collect_submodules = collect_submodules
+    hooks.copy_metadata = lambda package: [(f"{package}.dist-info", f"{package}.dist-info")]
     def collect_delvewheel_libs_directory(package, *, datas, binaries):
         calls["delvewheel"].append(package)
         return datas, binaries
@@ -68,6 +69,7 @@ def test_linux_spec_uses_native_library_and_no_windows_packages(monkeypatch, tmp
     calls = _spec(monkeypatch, tmp_path, "linux")
     names = {Path(source).name for source, _ in calls["analysis"]["binaries"]}
     assert names == {"libguardian_ardop.so", "cjxl", "djxl"}
+    assert ("hidapi.dist-info", "hidapi.dist-info") in calls["analysis"]["datas"]
     assert "pycaw" not in calls["packages"] and "comtypes" not in calls["packages"]
     assert not any(name.startswith("winrt") for name in calls["submodules"])
     assert calls["delvewheel"] == []
@@ -80,6 +82,7 @@ def test_windows_spec_preserves_native_dll_and_optional_packages(monkeypatch, tm
     calls = _spec(monkeypatch, tmp_path, "win32")
     names = {Path(source).name for source, _ in calls["analysis"]["binaries"]}
     assert names == {"guardian_ardop.dll", "cjxl.exe", "djxl.exe"}
+    assert ("hidapi.dist-info", "hidapi.dist-info") in calls["analysis"]["datas"]
     assert {"pycaw", "comtypes"} <= set(calls["packages"])
     assert calls["delvewheel"] == ["zopfli"]
     assert "winrt.windows.devices.geolocation" in calls["submodules"]
