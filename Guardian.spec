@@ -11,7 +11,9 @@ import os
 import shutil
 import sys
 
-from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_delvewheel_libs_directory
+from PyInstaller.utils.hooks import (
+    collect_all, collect_submodules, collect_delvewheel_libs_directory, copy_metadata,
+)
 
 
 root = Path(SPECPATH).resolve()
@@ -19,6 +21,7 @@ windows = sys.platform == "win32"
 if not windows and sys.platform != "linux":
     raise RuntimeError("Guardian distributions are built on Windows or Linux")
 datas = []
+datas += copy_metadata("hidapi")
 binaries = []
 hiddenimports = []
 datas.append((str(root / "guardian" / "lab" / "dashboard.html"), "guardian/lab"))

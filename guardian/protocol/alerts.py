@@ -14,7 +14,7 @@ Budget, with the frame format left exactly as it is (see frames.py):
      1  destination length prefix
      1  alert code
     --
-    23  overhead, leaving 25 bytes of note inside MAX_CONTROL_FRAME_BYTES
+    23  overhead, leaving 25 bytes of note inside the compact frame budget
 
 The note is truncated to fit rather than rejected -- an alert that is slightly
 abbreviated still beats one that was never sent. Airtime for a full burst is
@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .frames import MAX_CONTROL_FRAME_BYTES, Priority
+from .frames import COMPACT_CONTROL_FRAME_BYTES, Priority
 
 # Fixed cost of everything that is not the note, for the longest callsign we
 # expect. Measured against ControlFrame.encode() by test_alerts.
@@ -65,7 +65,7 @@ def alert_kind(code: int) -> AlertKind | None:
 
 def max_note_length(source: str) -> int:
     """Note bytes that still fit beside this station's callsign."""
-    room = MAX_CONTROL_FRAME_BYTES - _FRAME_OVERHEAD - max(0, len(source) - 5)
+    room = COMPACT_CONTROL_FRAME_BYTES - _FRAME_OVERHEAD - max(0, len(source) - 5)
     return max(0, room)
 
 

@@ -1,6 +1,7 @@
-"""Guardian control packets carried by ARDOP 4PSK.200.100 FEC frames."""
+"""Guardian control packets carried by ARDOP 4PSK FEC frames."""
 import numpy as np
 from ..ardop import Engine
+from ..protocol import MAX_CONTROL_FRAME_BYTES
 
 class ArdopControlModem:
     name = 'ardop500'
@@ -12,13 +13,16 @@ class ArdopControlModem:
         self.tx_scale = 1.0
 
     def airtime(self, payload_bytes):
-        if not 1 <= payload_bytes <= 64:
-            raise ValueError('ARDOP control supports 1..64 bytes')
-        return 4.52  # fixed 64-byte PHY frame including 300 ms leader
+        if not 1 <= payload_bytes <= MAX_CONTROL_FRAME_BYTES:
+            raise ValueError(f'ARDOP control supports 1..{MAX_CONTROL_FRAME_BYTES} bytes')
+        # Both 4PSK frames have the same number of symbols; the 500 Hz frame
+        # carries two parallel carriers when the packet exceeds 64 bytes.
+        return 4.52
 
     def modulate(self, payload):
         with Engine(receive_only=True) as engine:
-            engine.fec(payload)
+            self.airtime(len(payload))
+            engine.fec(payload, frame_type=0x40 if len(payload) <= 64 else 0x50)
             return engine.waveform().astype(np.float32) / 32768.0 * min(1.0, max(0.01, self.tx_scale))
 
     def demodulate(self, samples, validator=None):

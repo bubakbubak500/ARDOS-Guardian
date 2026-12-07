@@ -36,6 +36,8 @@ import struct
 from dataclasses import dataclass, field
 from enum import IntEnum, IntFlag
 
+from ..callsigns import MAX_CALLSIGN_LENGTH
+
 MAGIC = b"ARD"
 VERSION = 1
 
@@ -48,12 +50,10 @@ class FrameError(Exception):
     """Raised when a buffer cannot be parsed as a valid control frame."""
 
 
-# Upper bound on an encoded control frame. HAVE_MSG/ACK_HAVE with three
-# 9-character callsigns and a four-byte SC profile hint reaches 48 bytes.
-# The audio transport sizes its RX window from this and
-# the session layer sizes its timeouts, so a frame that exceeded it would stop
-# being received at all -- test_frames asserts every type stays under.
-MAX_CONTROL_FRAME_BYTES = 48
+# Keep the existing size budget for compact beacons and alerts.
+COMPACT_CONTROL_FRAME_BYTES = 48
+# Header, three length bytes, three addresses, optional SC profile hint, CRC.
+MAX_CONTROL_FRAME_BYTES = _HEADER.size + 3 + 3 * MAX_CALLSIGN_LENGTH + 4 + _CRC.size
 
 class FrameType(IntEnum):
     HAVE_MSG = 1      # "I have a message available"

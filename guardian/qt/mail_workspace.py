@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..callsigns import normalize_address
 from ..i18n import dual, language, tr
 from .ardos_cz_panel import server_status
 from ..message import (
@@ -259,12 +260,13 @@ class ComposeDialog(QDialog):
     ATTACHMENT_WARN_BYTES = 200_000
 
     def _queue(self) -> None:
-        destination = self.destination.text().strip().upper()
+        text = self.destination.text()
+        destination = normalize_address(text, allow_group=True)
         if not destination:
             QMessageBox.warning(
                 self,
                 tr("compose.title"),
-                tr("compose.destination_required"),
+                tr("callsign.invalid" if text.strip() else "compose.destination_required"),
             )
             return
         attached = sum(item.size for item in self.attachments)

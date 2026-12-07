@@ -148,7 +148,9 @@ def test_wire_format_and_rejection():
     assert frame.next_hop == "W15003E00"
     assert len(frame.encode()) == 44
     assert decode(ControlFrame.decode(frame.encode())) == Event(Op.SHOT, 0, 62)
-    for field, value in [("ttl", 2), ("flags", Flags.ACK_REQUIRED), ("next_hop", "W15006400"), ("source", "ABCDEFGHIJ")]:
+    portable = Event(Op.SHOT, 0, 62).frame("OK1ABC0-99", "OK2IPW/P", 124)
+    assert decode(ControlFrame.decode(portable.encode())) == Event(Op.SHOT, 0, 62)
+    for field, value in [("ttl", 2), ("flags", Flags.ACK_REQUIRED), ("next_hop", "W15006400"), ("source", "A" * 17)]:
         bad = Event(Op.SHOT, 0, 62).frame("A", "B", 1)
         setattr(bad, field, value)
         with pytest.raises(ValueError):

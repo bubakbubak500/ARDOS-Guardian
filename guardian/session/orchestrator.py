@@ -34,7 +34,6 @@ import time
 from typing import Callable
 
 from ..protocol import (
-    MAX_CONTROL_FRAME_BYTES,
     ControlFrame,
     Flags,
     FrameType,
@@ -49,6 +48,7 @@ from ..protocol import (
     encode_ofdm_capable,
     encode_ptt_delay,
 )
+from ..protocol.frames import COMPACT_CONTROL_FRAME_BYTES
 from ..routing import (
     DISCOVERY_OFF,
     MAX_LOCATOR_CHARS,
@@ -166,7 +166,7 @@ def beacon_locator_room(callsign: str) -> int:
     the arithmetic -- but a truncated *odd* locator would name a different
     square, which is the kind of quiet wrongness worth spending a line on.
     """
-    room = MAX_CONTROL_FRAME_BYTES - _BEACON_OVERHEAD - max(0, len(callsign) - 5)
+    room = COMPACT_CONTROL_FRAME_BYTES - _BEACON_OVERHEAD - max(0, len(callsign) - 5)
     return max(0, min(MAX_LOCATOR_CHARS, room - room % 2))
 
 

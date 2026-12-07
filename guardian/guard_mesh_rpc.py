@@ -15,6 +15,8 @@ import time
 import uuid
 import zipfile
 
+from .callsigns import normalize_address
+
 HEADER = struct.Struct("<BBH")  # flags, transfer ID, fragment index
 MAX_JSON = 32768
 FRAGMENT_BYTES = 16
@@ -407,9 +409,10 @@ class MeshApi:
         allowed = {"id", "op", "token", "to", "subject", "body", "priority"}
         if request.keys() - allowed:
             raise ApiError("invalid_request", "Unsupported message fields")
-        destination = request.get("to")
+        requested = request.get("to")
+        destination = normalize_address(requested, allow_group=True) if isinstance(requested, str) else ""
         subject, body = request.get("subject", ""), request.get("body")
-        if not isinstance(destination, str) or not re.fullmatch(r"[A-Za-z0-9/-]{1,16}", destination):
+        if not destination:
             raise ApiError("invalid_request", "to must be a 1..16 character callsign or group")
         if not isinstance(subject, str) or len(subject) > 256 or "\x00" in subject:
             raise ApiError("invalid_request", "subject must contain at most 256 characters")
@@ -423,7 +426,7 @@ class MeshApi:
         source = self.runtime.config.callsign.strip().upper()
         if not source or source == "NOCALL":
             raise ApiError("station_not_configured", "Configure the Guardian station callsign first")
-        normalized = {"to": destination.upper(), "subject": subject, "body": body, "priority": priority}
+        normalized = {"to": destination, "subject": subject, "body": body, "priority": priority}
         digest = hashlib.sha256(json_bytes(normalized)).hexdigest()
         message = MailMessage(msg_id=0, source=source, final_dest=normalized["to"], subject=subject,
                               body=body, priority=priority, created=time.time(), hops=[source],

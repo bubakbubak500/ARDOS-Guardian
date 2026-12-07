@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from dataclasses import dataclass
 
+from ..callsigns import normalize_address
 from ..i18n import dual, tr
 from ..routing import (
     DISCOVERY_ASSISTED,
@@ -576,10 +577,12 @@ class NetworkWorkspace(QWidget):
         self.refresh()
 
     def _start_discovery(self) -> None:
-        destination = self.discovery_destination.text().strip().upper()
+        text = self.discovery_destination.text()
+        destination = normalize_address(text, allow_group=True)
         if not destination:
             QMessageBox.warning(
-                self, tr("network.discovery"), tr("network.route_required")
+                self, tr("network.discovery"),
+                tr("callsign.invalid" if text.strip() else "network.route_required"),
             )
             return
         pending = self.runtime.operations.discover_route(destination)
@@ -749,16 +752,23 @@ class NetworkWorkspace(QWidget):
         self.working_mode.setCurrentIndex(0)
 
     def _save_route(self) -> None:
-        destination = self.destination.text().strip().upper()
-        preferred = self.preferred.text().strip().upper()
-        if not destination:
+        text = self.destination.text().strip()
+        preferred_text = self.preferred.text().strip()
+        backup_text = self.backup.text().strip()
+        destination = normalize_address(text, allow_group=True)
+        preferred = normalize_address(preferred_text)
+        backup = normalize_address(backup_text)
+        if not text:
             QMessageBox.warning(self, tr("network.routes"), tr("network.route_required"))
+            return
+        if not destination or (preferred_text and not preferred) or (backup_text and not backup):
+            QMessageBox.warning(self, tr("network.routes"), tr("callsign.invalid"))
             return
         self.runtime.routes.add(
             Route(
                 destination,
                 preferred,
-                self.backup.text(),
+                backup,
                 self.frequency.value(),
                 self.mode.currentData(),
                 self.working_frequency.value(),

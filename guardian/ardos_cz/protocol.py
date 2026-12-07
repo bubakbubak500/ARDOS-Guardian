@@ -5,8 +5,9 @@ import hashlib
 import io
 import json
 import math
-import re
 import zipfile
+
+from ..callsigns import normalize_address
 
 PROTOCOL_VERSION = 1
 MAX_BUNDLE = 1024 * 1024
@@ -15,8 +16,8 @@ MAX_ENTRIES = 66
 
 
 def callsign(value: str) -> str:
-    value = value.strip().upper()
-    if not re.fullmatch(r"[A-Z0-9/]{3,16}", value) or value == "NOCALL":
+    value = normalize_address(value, minimum=3)
+    if not value or value == "NOCALL":
         raise ValueError("invalid_callsign")
     return value
 

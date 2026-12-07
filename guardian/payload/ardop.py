@@ -6,6 +6,7 @@ import time
 
 from ..ardop import Engine
 from ..ardop.audio import AudioSession
+from ..callsigns import modem_address
 from .base import PayloadBackend
 
 HEADER = struct.Struct('>4sII16s')
@@ -81,7 +82,8 @@ class ArdopBackend(PayloadBackend):
             if self._cancelled.is_set():
                 raise RuntimeError('ARDOP cancelled')
             # Validate the native library and callsign before taking the radio.
-            with Engine(self.callsign) as engine:
+            native_call = modem_address(self.callsign)
+            with Engine(native_call) as engine:
                 if self.on_acquire:
                     self.on_acquire()
                     acquired = True
@@ -106,7 +108,7 @@ class ArdopBackend(PayloadBackend):
         done(success)
 
     def _exchange(self, engine, audio, msg, sending):
-        peer = (msg.next_hop if sending else msg.source).upper()
+        peer = modem_address(msg.next_hop if sending else msg.source)
         body = (msg.payload_bytes if msg.payload_bytes is not None else msg.body.encode('utf-8')) if sending else b''
         wire = envelope(msg.msg_id, body) if sending else b''
         if sending:
@@ -142,7 +144,7 @@ class ArdopBackend(PayloadBackend):
                          0x52: '8PSK 500 Hz', 0x54: '16QAM 500 Hz'}[mode]
                 self.on_log(f'ARDOP: {label}, confirmed {max(0, offset - engine.queued)} bytes')
                 last_mode = mode
-            if engine.remote and engine.remote.removesuffix('-0') != peer.removesuffix('-0'):
+            if engine.remote and engine.remote != peer:
                 engine.command(2)
                 raise RuntimeError('Unexpected ARDOP peer')
             connected |= engine.state in (2, 3, 5, 6, 7, 8)

@@ -297,10 +297,10 @@ class SimulatedAudio:
 
 def test_payload_ack_turnover_and_disconnect_between_two_native_instances():
     payload = bytes(range(256)) * 3
-    tx_msg = SimpleNamespace(msg_id=42, next_hop='N0BBB', payload_bytes=payload, body='')
-    rx_msg = SimpleNamespace(msg_id=42, source='N0AAA', payload_bytes=None, body='')
+    tx_msg = SimpleNamespace(msg_id=42, next_hop='N0BBB-10', payload_bytes=payload, body='')
+    rx_msg = SimpleNamespace(msg_id=42, source='N0AAA/P', payload_bytes=None, body='')
     results, errors = [], []
-    with Engine('N0AAA') as a, Engine('N0BBB') as b:
+    with Engine('N0AAA') as a, Engine('N0BBB-10') as b:
         aa, bb = SimulatedAudio(a), SimulatedAudio(b)
         aa.peer, bb.peer = bb, aa
         def run(engine, audio, msg, sending):

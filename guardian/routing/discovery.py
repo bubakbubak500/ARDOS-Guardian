@@ -23,6 +23,7 @@ import time
 import zlib
 from typing import Callable
 
+from ..callsigns import normalize_address
 from ..protocol import (
     MAX_CONTROL_FRAME_BYTES,
     ControlFrame,
@@ -660,7 +661,7 @@ class DiscoveryEngine:
         priority: Priority = Priority.ROUTINE,
         message_id: int | None = None,
     ) -> PendingQuery | None:
-        dest = destination.strip().upper()
+        dest = normalize_address(destination, allow_group=True)
         if not dest or dest == self.callsign or not self.can_transmit:
             return None
         query_id = self._next_id() if query_id is None else int(query_id) & 0xFFFFFFFF

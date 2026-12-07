@@ -39,7 +39,10 @@ def test_settings_validate_and_apply_grouped_station_profile() -> None:
         assert not dialog.apply()
         assert dialog.error.isVisibleTo(dialog)
 
-        dialog.callsign.setText("OK7PS")
+        dialog.callsign.setText("OK7PS-100")
+        assert not dialog.apply()
+
+        dialog.callsign.setText("ok7ps/p")
         dialog.operator_name.setText("Operator")
         dialog.vara_mode.setCurrentText("HF")
         dialog.audio_input.setCurrentText("USB Audio CODEC RX")
@@ -51,7 +54,7 @@ def test_settings_validate_and_apply_grouped_station_profile() -> None:
             dialog.radio_model.findData(3073)
         )
         assert dialog.apply()
-        assert config.callsign == "OK7PS"
+        assert config.callsign == "OK7PS/P"
         assert config.operator_name == "Operator"
         assert config.vara_mode == "HF"
         assert config.vara_cmd_port == config.vara_hf_cmd_port
