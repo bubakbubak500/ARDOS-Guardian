@@ -44,7 +44,9 @@ jobs:
           GUARDIAN_CJXL: /usr/bin/cjxl
           GUARDIAN_DJXL: /usr/bin/djxl
           GUARDIAN_JPEGXL_LICENSE: /usr/share/doc/libjxl-tools/copyright
-        run: bash build_linux.sh
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash build_linux.sh
 
       - name: Upload Linux distribution
         uses: actions/upload-artifact@v4
