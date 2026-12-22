@@ -1,0 +1,872 @@
+{
+  "wire": {
+    "ack": {
+      "received": [
+        0,
+        1,
+        63,
+        64,
+        129
+      ],
+      "remote_evm_rms": 0.135,
+      "remote_snr_db": 12.0,
+      "total_blocks": 130,
+      "wire": "0082181bc000000000000001800000000000000040"
+    },
+    "bursts": [
+      {
+        "block_order": [
+          4,
+          6
+        ],
+        "error": null,
+        "expected_samples": 41973,
+        "ok": true,
+        "payload_sha256": "6f42881276611661739a8e834a2e4a46c1586c40e8d6e3226543b3ff0cd317bb",
+        "samples": 41973,
+        "width": "1K2"
+      },
+      {
+        "block_order": [
+          4,
+          6
+        ],
+        "error": null,
+        "expected_samples": 18655,
+        "ok": true,
+        "payload_sha256": "6f42881276611661739a8e834a2e4a46c1586c40e8d6e3226543b3ff0cd317bb",
+        "samples": 18655,
+        "width": "2K7"
+      },
+      {
+        "block_order": [
+          4,
+          6
+        ],
+        "error": null,
+        "expected_samples": 11194,
+        "ok": true,
+        "payload_sha256": "6f42881276611661739a8e834a2e4a46c1586c40e8d6e3226543b3ff0cd317bb",
+        "samples": 11194,
+        "width": "4K5"
+      },
+      {
+        "block_order": [
+          4,
+          6
+        ],
+        "error": null,
+        "expected_samples": 10075,
+        "ok": true,
+        "payload_sha256": "6f42881276611661739a8e834a2e4a46c1586c40e8d6e3226543b3ff0cd317bb",
+        "samples": 10075,
+        "width": "5K"
+      },
+      {
+        "block_order": [
+          4,
+          6
+        ],
+        "error": null,
+        "expected_samples": 5039,
+        "ok": true,
+        "payload_sha256": "6f42881276611661739a8e834a2e4a46c1586c40e8d6e3226543b3ff0cd317bb",
+        "samples": 5039,
+        "width": "10K"
+      },
+      {
+        "block_order": [
+          4,
+          6
+        ],
+        "error": null,
+        "expected_samples": 2689,
+        "ok": true,
+        "payload_sha256": "6f42881276611661739a8e834a2e4a46c1586c40e8d6e3226543b3ff0cd317bb",
+        "samples": 2689,
+        "width": "20K"
+      }
+    ],
+    "fec": [
+      {
+        "encoded_bits": 8204,
+        "family": "conv",
+        "profile": 0,
+        "round_trip": true,
+        "sha256": "c7d6a1b5cdfc294d09a236433d1806a9aaa3be27fd15a4a5fbf34f7ba3de58ea"
+      },
+      {
+        "encoded_bits": 6153,
+        "family": "conv",
+        "profile": 1,
+        "round_trip": true,
+        "sha256": "1551edacf55396798df90ae9ed84724e45779c0980e4d5392b31249768c725a2"
+      },
+      {
+        "encoded_bits": 5470,
+        "family": "conv",
+        "profile": 2,
+        "round_trip": true,
+        "sha256": "b828c6a462053845699d492e92a2969c3973d39f3ad8b22b0b4529b803785dde"
+      },
+      {
+        "encoded_bits": 4923,
+        "family": "conv",
+        "profile": 3,
+        "round_trip": true,
+        "sha256": "77b8c9b59ea0415c9eb4ffe951286592e9cbe9a4258b9fec44de361d0906df67"
+      },
+      {
+        "encoded_bits": 4688,
+        "family": "conv",
+        "profile": 4,
+        "round_trip": true,
+        "sha256": "cfdb5174151fd55cb8034f356eaa98eb7774d818a7352e2fbf5784f89bd02071"
+      },
+      {
+        "encoded_bits": 8192,
+        "family": "ldpc",
+        "profile": 5,
+        "round_trip": true,
+        "sha256": "37e01927842fec7ff04923b31b1ef24a269bdc09012a323e98eb43b8fe0c945c"
+      },
+      {
+        "encoded_bits": 6144,
+        "family": "ldpc",
+        "profile": 10,
+        "round_trip": true,
+        "sha256": "0d4c32be9b9feb478b6222c43a239ec56773f6de7fa4f0d70c412be39604c627"
+      },
+      {
+        "encoded_bits": 5852,
+        "family": "ldpc",
+        "profile": 11,
+        "round_trip": true,
+        "sha256": "11429d53ff4af790d2dfde9946bd10ff50816a72a8543426ed05924d581b12de"
+      },
+      {
+        "encoded_bits": 5462,
+        "family": "ldpc",
+        "profile": 6,
+        "round_trip": true,
+        "sha256": "a0db23d285c909124331fbba244c146f1fe5e19890a98388094ca7e4fa57b3bf"
+      },
+      {
+        "encoded_bits": 5120,
+        "family": "ldpc",
+        "profile": 9,
+        "round_trip": true,
+        "sha256": "b44ceb19a877f2d0436d5b1cf1eb77a30772e402df7f9fa4747e27fe9fdf1eb1"
+      },
+      {
+        "encoded_bits": 4682,
+        "family": "ldpc",
+        "profile": 8,
+        "round_trip": true,
+        "sha256": "4952483d030c9cc37ff2e5f9842de1e527060e3a98b4c4dc359357ff847e53a4"
+      },
+      {
+        "encoded_bits": 4552,
+        "family": "ldpc",
+        "profile": 7,
+        "round_trip": true,
+        "sha256": "b289d3141edc59d6ee37f2659ae418cee91987e97cd4db2fc51884c52657848a"
+      }
+    ],
+    "header": {
+      "block_count": 9,
+      "block_seq": 7,
+      "fec": 6,
+      "frame_type": 1,
+      "mcs": 17,
+      "msg_id": 270544960,
+      "payload_len": 51,
+      "retransmission": true,
+      "subblock_count": 2,
+      "version": 2,
+      "wire": "02011020304000070009d1003382fb20"
+    }
+  },
+  "2k7": {
+    "aired_samples": 678571,
+    "block_order": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "cfo_hz": 2.05954,
+    "error": null,
+    "ok": true,
+    "payload_sha256": "e463910d2bda466598002a0feff17d49658b732106236121ecdcf3673d419974",
+    "sample_clock_ppm": -40.0,
+    "waveform_samples": 677599
+  },
+  "arq": {
+    "adaptation": [
+      [
+        0,
+        2048
+      ],
+      [
+        0,
+        2048
+      ],
+      [
+        1,
+        2048
+      ],
+      [
+        1,
+        2048
+      ],
+      [
+        1,
+        2048
+      ],
+      [
+        1,
+        4096
+      ],
+      [
+        0,
+        4096
+      ]
+    ],
+    "batches": [
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        3
+      ],
+      [
+        4
+      ]
+    ],
+    "held_blocks": [
+      0,
+      2
+    ],
+    "reply_history": [
+      [
+        "ACK",
+        [
+          0,
+          2
+        ],
+        12.0,
+        0.2
+      ],
+      [
+        "ACK",
+        [
+          0,
+          2
+        ],
+        12.0,
+        0.2
+      ],
+      [
+        "ACK",
+        [
+          0,
+          2
+        ],
+        null,
+        0.0
+      ]
+    ],
+    "rescue": [
+      [
+        5,
+        3
+      ],
+      [
+        5,
+        3
+      ],
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "retry_fec": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "frame": {
+    "header": "020100000a2400000001a50040015496",
+    "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+  },
+  "profiles": {
+    "1K2": {
+      "policies": [
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "1K2",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_1K2",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "guardian_k5",
+          "bandwidth": "1K2",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_1K2",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "1K2",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "UV-K5",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_1K2",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "1K2",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "UV-K61",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_1K2",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        }
+      ],
+      "profile": {
+        "block_duration_ms": 54.0,
+        "data_acquisition_lead_ms": 0.0,
+        "equalizer_iterations": 2,
+        "equalizer_mode": "mmse",
+        "family": "sc_ftn",
+        "ftn_tau": 0.9,
+        "occupied_band_hz": [
+          450.0,
+          1650.0
+        ],
+        "occupied_bandwidth_hz": 1200.0,
+        "points_per_block": 60,
+        "profile": "SC_FTN_1K2",
+        "sample_rate_hz": 48000,
+        "symbol_clock_tracking": false,
+        "symbol_rate": 1185.1851851851852
+      },
+      "width": "1K2"
+    },
+    "2K7": {
+      "policies": [
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "2K7",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": 1779.4117647058824,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 14.5,
+          "model": "",
+          "nyquist_symbol_rate": 2541.176470588235,
+          "profile_name": "SC_FTN_2K7",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": 2823.529411764706,
+          "tx_guard_ms": 60,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "guardian_k5",
+          "bandwidth": "2K7",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": 1779.4117647058824,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 14.5,
+          "model": "",
+          "nyquist_symbol_rate": 2541.176470588235,
+          "profile_name": "SC_FTN_2K7",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": 2823.529411764706,
+          "tx_guard_ms": 60,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "2K7",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": 1779.4117647058824,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 14.5,
+          "model": "UV-K5",
+          "nyquist_symbol_rate": 2541.176470588235,
+          "profile_name": "SC_FTN_2K7",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": 2823.529411764706,
+          "tx_guard_ms": 60,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "2K7",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": 1779.4117647058824,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 14.5,
+          "model": "UV-K61",
+          "nyquist_symbol_rate": 2541.176470588235,
+          "profile_name": "SC_FTN_2K7",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": 2823.529411764706,
+          "tx_guard_ms": 60,
+          "waveform": "sc_ftn"
+        }
+      ],
+      "profile": {
+        "block_duration_ms": 24.0,
+        "data_acquisition_lead_ms": 0.0,
+        "equalizer_iterations": 2,
+        "equalizer_mode": "mmse",
+        "family": "sc_ftn",
+        "ftn_tau": 0.8999999999999999,
+        "occupied_band_hz": [
+          350.0,
+          3050.0
+        ],
+        "occupied_bandwidth_hz": 2700.0,
+        "points_per_block": 60,
+        "profile": "SC_FTN_2K7",
+        "sample_rate_hz": 48000,
+        "symbol_clock_tracking": true,
+        "symbol_rate": 2666.666666666667
+      },
+      "width": "2K7"
+    },
+    "4K5": {
+      "policies": [
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "4K5",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_4K5",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.8,
+          "backend": "guardian_k5",
+          "bandwidth": "4K5",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_4K5",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "4K5",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "UV-K5",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_4K5",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "4K5",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "UV-K61",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_4K5",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        }
+      ],
+      "profile": {
+        "block_duration_ms": 14.396,
+        "data_acquisition_lead_ms": 0.0,
+        "equalizer_iterations": 2,
+        "equalizer_mode": "mmse",
+        "family": "sc_ftn",
+        "ftn_tau": 0.9,
+        "occupied_band_hz": [
+          350.0,
+          4850.0
+        ],
+        "occupied_bandwidth_hz": 4500.0,
+        "points_per_block": 60,
+        "profile": "SC_FTN_4K5",
+        "sample_rate_hz": 48000,
+        "symbol_clock_tracking": false,
+        "symbol_rate": 4444.444444444444
+      },
+      "width": "4K5"
+    },
+    "5K": {
+      "policies": [
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "5K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_5K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "guardian_k5",
+          "bandwidth": "5K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_5K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "5K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "UV-K5",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_5K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "5K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "UV-K61",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_5K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        }
+      ],
+      "profile": {
+        "block_duration_ms": 12.958,
+        "data_acquisition_lead_ms": 0.0,
+        "equalizer_iterations": 2,
+        "equalizer_mode": "mmse",
+        "family": "sc_ftn",
+        "ftn_tau": 0.9,
+        "occupied_band_hz": [
+          450.0,
+          5450.0
+        ],
+        "occupied_bandwidth_hz": 5000.0,
+        "points_per_block": 60,
+        "profile": "SC_FTN_5K",
+        "sample_rate_hz": 48000,
+        "symbol_clock_tracking": false,
+        "symbol_rate": 4938.271604938272
+      },
+      "width": "5K"
+    },
+    "10K": {
+      "policies": [
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "10K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_10K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "guardian_k5",
+          "bandwidth": "10K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_10K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "10K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "UV-K5",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_10K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "10K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "UV-K61",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_10K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        }
+      ],
+      "profile": {
+        "block_duration_ms": 6.479,
+        "data_acquisition_lead_ms": 0.0,
+        "equalizer_iterations": 2,
+        "equalizer_mode": "mmse",
+        "family": "sc_ftn",
+        "ftn_tau": 0.9,
+        "occupied_band_hz": [
+          450.0,
+          10450.0
+        ],
+        "occupied_bandwidth_hz": 10000.0,
+        "points_per_block": 60,
+        "profile": "SC_FTN_10K",
+        "sample_rate_hz": 48000,
+        "symbol_clock_tracking": false,
+        "symbol_rate": 9876.543209876543
+      },
+      "width": "10K"
+    },
+    "20K": {
+      "policies": [
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "20K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_20K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "guardian_k5",
+          "bandwidth": "20K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_20K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "20K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 7.5,
+          "model": "UV-K5",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_20K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 200,
+          "waveform": "sc_ftn"
+        },
+        {
+          "acquisition_lead_seconds": 0.0,
+          "backend": "generic",
+          "bandwidth": "20K",
+          "bootstrap_modulation": "qpsk",
+          "center_hz": null,
+          "maximum_burst_bytes": 16384,
+          "maximum_train_seconds": 18.0,
+          "model": "UV-K61",
+          "nyquist_symbol_rate": null,
+          "profile_name": "SC_FTN_20K",
+          "reference_metric_blocks": 2,
+          "rescue_retries": 4,
+          "symbol_rate": null,
+          "tx_guard_ms": 140,
+          "waveform": "sc_ftn"
+        }
+      ],
+      "profile": {
+        "block_duration_ms": 3.458,
+        "data_acquisition_lead_ms": 0.0,
+        "equalizer_iterations": 2,
+        "equalizer_mode": "mmse",
+        "family": "sc_ftn",
+        "ftn_tau": 0.9000000000000001,
+        "occupied_band_hz": [
+          450.0,
+          19200.0
+        ],
+        "occupied_bandwidth_hz": 18750.0,
+        "points_per_block": 60,
+        "profile": "SC_FTN_20K",
+        "sample_rate_hz": 48000,
+        "symbol_clock_tracking": false,
+        "symbol_rate": 18518.51851851852
+      },
+      "width": "20K"
+    }
+  }
+}
