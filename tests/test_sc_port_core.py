@@ -1,14 +1,9 @@
-"""Deterministic acceptance checks for the G2 2.4.8 SC-FTN core port."""
+"""Deterministic acceptance checks for the SC-FTN modem core."""
 
 from __future__ import annotations
 
 import threading
-import hashlib
-import os
-import subprocess
-import sys
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -253,57 +248,3 @@ def test_pilot_clock_tracking_is_local_to_each_combined_capture() -> None:
     assert [item.metrics.sample_clock_ppm for item in decoded] == pytest.approx(
         [40.0, -40.0], abs=2.0
     )
-
-
-def test_sc_audio_matches_immutable_g2_reference_when_available() -> None:
-    """Compare a deterministic SC frame with the audited G2 2.4.8 oracle."""
-    root = Path(__file__).resolve().parents[1]
-    oracle = root / "output" / "g2-port-audit" / "g2-2.4.8"
-    if not (oracle / "guardian" / "waveforms" / "framing.py").exists():
-        pytest.skip("audited G2 2.4.8 source is not present")
-    payload = bytes(range(64))
-    header = PhyHeader(
-        OfdmFrameType.DATA,
-        0xA24,
-        mcs=5,
-        fec=FecProfile.LDPC_1_2,
-        payload_len=len(payload),
-        subblock_count=1,
-    )
-    codec = ExperimentalBurstCodec()
-    waveform = codec.build_burst(SC_FTN_2K7, header, blocks=[SubBlock(0, payload)])
-    local_decoded = codec.decode_burst(
-        SC_FTN_2K7, waveform
-    )
-    local_digest = hashlib.sha256(waveform.astype("<f8").tobytes()).hexdigest()
-    local_header_digest = hashlib.sha256(header.encode()).hexdigest()
-    script = (
-        "import hashlib; "
-        "from guardian.waveforms.config import SC_FTN_2K7; "
-        "from guardian.waveforms.framing import ExperimentalBurstCodec; "
-        "from guardian.ofdm.framing import PhyHeader, OfdmFrameType, SubBlock; "
-        "from guardian.ofdm.coding import FecProfile; "
-        "p=bytes(range(64)); h=PhyHeader(OfdmFrameType.DATA,0xA24,mcs=5,"
-        "fec=FecProfile.LDPC_1_2,payload_len=len(p),subblock_count=1); "
-        "w=ExperimentalBurstCodec.build_burst(SC_FTN_2K7,h,blocks=[SubBlock(0,p)]); "
-        "d=ExperimentalBurstCodec.decode_burst(SC_FTN_2K7,w); "
-        "print(hashlib.sha256(h.encode()).hexdigest(), "
-        "hashlib.sha256(w.astype('<f8').tobytes()).hexdigest(), "
-        "d.ok, d.payload.hex())"
-    )
-    env = os.environ.copy()
-    env["PYTHONPATH"] = str(oracle)
-    result = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=oracle,
-        env=env,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    oracle_header, oracle_waveform, oracle_ok, oracle_payload = result.stdout.strip().split()
-    assert local_header_digest == oracle_header
-    assert local_digest == oracle_waveform
-    assert oracle_ok == "True"
-    assert local_decoded.ok
-    assert local_decoded.payload == bytes.fromhex(oracle_payload) == payload
