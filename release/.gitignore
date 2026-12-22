@@ -1,0 +1,3 @@
+# These files describe a specific binary and are published with GitHub Releases.
+/release-manifest*.json
+/SHA256SUMS-*-local.txt
