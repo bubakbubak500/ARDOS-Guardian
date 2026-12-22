@@ -3,6 +3,47 @@
 <title>Guardian LAB</title>
 <style>
 :root{color-scheme:dark;--bg:#101720;--panel:#18232e;--line:#304250;--text:#e8f0f5;--muted:#a0b2c1;--accent:#59dec4;--bad:#ff927f}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,Segoe UI,sans-serif}header{border-bottom:1px solid var(--line);padding:22px 32px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}h1{font-size:23px;margin:0}h2{font-size:18px;margin:0 0 14px}h3{font-size:16px;margin:0 0 12px}.subtitle,.muted{color:var(--muted)}.subtitle{font-size:13px}.pill{padding:6px 12px;border-radius:20px;background:#243748;font-size:13px}.brand{color:var(--accent)}main{max-width:1500px;margin:auto;padding:24px 32px}.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.spread{justify-content:space-between}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:18px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{display:block;font-size:12px;color:var(--muted)}input,select,textarea{width:100%;background:#0e1822;border:1px solid #405466;border-radius:6px;padding:9px;color:var(--text);font:inherit;margin-top:4px}textarea{font:12px/1.5 ui-monospace,Consolas,monospace;min-height:180px;resize:vertical}button,.filebutton{font:inherit;border:1px solid #405466;border-radius:6px;background:#263a4a;color:var(--text);padding:9px 14px;cursor:pointer;display:inline-block}button:hover,.filebutton:hover{background:#345065}button:disabled{opacity:.4;cursor:default}.primary{background:var(--accent);color:#072f28;border-color:var(--accent);font-weight:650}.danger{border-color:var(--bad);color:var(--bad)}.filebutton input{display:none}details{margin-top:14px}summary{cursor:pointer;color:var(--muted)}.wide{grid-column:1/-1}.notice{padding:13px 16px;border-left:3px solid var(--accent);background:#173137;margin-bottom:20px}.error{border-left-color:var(--bad);color:#ffd5cc;background:#3a2426}.metric{font-size:28px;line-height:1.3;font-variant-numeric:tabular-nums}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}.metric small{font-size:12px;color:var(--muted)}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:10px 7px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500}.scroll{overflow:auto}progress{width:100%;height:8px;accent-color:var(--accent);margin:14px 0}pre{white-space:pre-wrap;word-break:break-word;margin:0;font:12px/1.55 ui-monospace,Consolas,monospace}.log{height:260px;overflow:auto;background:#0d1620;border-radius:6px;padding:14px}.ok{color:var(--accent)}.bad{color:var(--bad)}.chart{height:180px;display:flex;gap:9px;align-items:flex-end;padding-top:24px;overflow-x:auto}.bar{min-width:45px;max-width:95px;flex:1;background:#47bba5;position:relative;border-radius:4px 4px 0 0}.bar span{position:absolute;top:-22px;left:0;right:0;text-align:center;font-size:11px}.bar label{position:absolute;bottom:4px;left:0;right:0;color:#092d29;text-align:center;font-size:10px}.check{display:flex;align-items:center;gap:8px;font-size:14px}.check input{width:auto;margin:0}.actionbar{position:sticky;bottom:0;background:#152431f5;padding:14px 20px;border:1px solid var(--line);border-radius:10px;z-index:2}.hidden{display:none!important}a{color:var(--accent)}@media(max-width:900px){main{padding:18px}header{padding:18px}.grid{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.fields{grid-template-columns:1fr}h1{font-size:20px}}
+/* Let narrow panels shrink around their scrollable tables and JSON editors. */
+header { gap:12px; padding:18px max(24px, calc((100% - 1436px) / 2)) }
+header > div:first-child { margin-right:auto }
+.grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px }
+.grid > *, .fields > *, .row > * { min-width:0 }
+.panel > .row:first-child { margin-bottom:16px }
+.panel > .row:only-child { margin-bottom:0 }
+.panel > .row:first-child h2 { margin:0 }
+.panel > .row:first-child h2 + .muted { display:block; margin-top:5px }
+.notice { border-radius:8px; overflow-wrap:anywhere }
+input, select, textarea, button, .filebutton { border-radius:8px; font-size:14px }
+input:not([type=checkbox]), select { min-height:38px }
+button, .filebutton { line-height:1.35; font-weight:500 }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible,
+summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+button.primary:enabled:hover { background:#86eed8 }
+.check input { accent-color:var(--accent); width:17px; height:17px; flex:none }
+.actionbar { bottom:12px; gap:14px; box-shadow:0 6px 20px #0004 }
+.actionbar .check { flex:1 1 340px; color:var(--text) }
+.metrics > div, #liveA, #liveB { background:#101a26; border-radius:9px; padding:14px }
+.metrics { gap:12px }
+.metric { font-size:clamp(20px,2.1vw,28px); margin-top:4px }
+.chart:empty { display:none }
+.chart:not(:empty) { margin-bottom:18px }
+.scroll { border:1px solid var(--line); border-radius:8px }
+th { background:#223245; color:#bccddd }
+th,td { padding:10px 12px }
+td input,td select { margin:0; min-width:90px }
+tr:last-child td { border-bottom:0 }
+@media(max-width:900px) {
+    .grid { grid-template-columns:minmax(0,1fr) }
+    .fields { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .actionbar { position:static }
+    header { padding:16px 18px }
+    header > div:first-child { flex-basis:100% }
+}
+@media(max-width:560px) {
+    .fields, .metrics { grid-template-columns:minmax(0,1fr) }
+    .panel, main { padding:14px }
+    .row { gap:9px }
+}
 </style>
 <header><div><h1><span class="brand">Guardian</span> LAB</h1><div class="subtitle">Dvě stanice · produkční přenos · společné UI a API</div></div><span id="version" class="pill">Připojuji…</span><span id="state" class="pill">idle</span><button id="showLive">Živé měření ↓</button><button id="shutdown">Ukončit LAB</button></header>
 <main>

@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from .. import __app_name__, __version__
 from ..assets import get_ico_path
 from ..i18n import dual, tr
+from ..message import Folder
 from ..routing import read_csv, write_csv
 from ..routing.csv_io import TEMPLATE_ROWS
 from ..radio.presets import DUMMY_MODEL
@@ -55,6 +56,9 @@ from .mail_workspace import MailWorkspace
 from .network_workspace import NetworkWorkspace
 from .readiness_dialog import ReadinessDialog
 from .runtime import ShellRuntime
+from .appearance import DISPATCH, current_layout
+from .dispatch import DispatchBar, DispatchScope
+from .dispatch_overview import StationOverview
 from .settings_dialog import SettingsDialog
 from .map_window import MapWindow
 from .modem_workspace import ModemWorkspace
@@ -176,6 +180,8 @@ class GuardianMainWindow(QMainWindow):
 
         self._build_menu()
         self._build_shell()
+        if self.dispatch:
+            self._show_workspace("mail")
         self._build_notifications()
         from .warships_window import WarshipsAccess
         self.warships_access = WarshipsAccess(self)
@@ -236,6 +242,9 @@ class GuardianMainWindow(QMainWindow):
         map_action.setShortcut("Ctrl+Shift+M")
         map_action.triggered.connect(self.show_map)
         view_menu.addAction(map_action)
+        fullscreen = view_menu.addAction(dual("Full screen", "Celá obrazovka"))
+        fullscreen.setShortcut("F11")
+        fullscreen.triggered.connect(self._toggle_fullscreen)
         view_menu.addSeparator()
         self.workspace_actions: dict[str, QAction] = {}
         workspace_group = QActionGroup(self)
@@ -262,6 +271,7 @@ class GuardianMainWindow(QMainWindow):
             self.workspace_actions[name] = action
 
         tools_menu = self.menuBar().addMenu(tr("menu.tools"))
+        self.tools_menu = tools_menu
         readiness = QAction(tr("menu.readiness"), self)
         readiness.triggered.connect(self._show_readiness)
         tools_menu.addAction(readiness)
@@ -317,6 +327,10 @@ class GuardianMainWindow(QMainWindow):
         help_menu.addAction(about)
 
     def _build_shell(self) -> None:
+        self.dispatch = current_layout(self.settings) == DISPATCH
+        self.menuBar().setVisible(not self.dispatch)
+        self.spectrum_window.scope.setProperty("dispatchScope", self.dispatch)
+        self.spectrum_window.scope.update()
         root = ShellContent()
         root.setObjectName("AppShell")
         outer = QVBoxLayout(root)
@@ -341,17 +355,25 @@ class GuardianMainWindow(QMainWindow):
         outer.addWidget(self.second_radio_panel)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setMinimumHeight(260)
+        if not self.dispatch:
+            splitter.setMinimumHeight(260)
         splitter.setChildrenCollapsible(False)
         self.workspace_stack = WorkspaceStack()
         self.workspace_names = {
             "home": self._build_workspace(),
-            "mail": MailWorkspace(self.runtime),
-            "network": NetworkWorkspace(self.runtime),
-            "log": LogWorkspace(self.runtime),
-            "modem": ModemWorkspace(self.runtime),
-            "station_lab": StationLabWorkspace(self.runtime),
+            "mail": MailWorkspace(self.runtime, dispatch=self.dispatch),
+            "network": NetworkWorkspace(self.runtime, dispatch=self.dispatch),
+            "log": LogWorkspace(self.runtime, dispatch=self.dispatch),
+            "modem": ModemWorkspace(self.runtime, dispatch=self.dispatch),
+            "station_lab": StationLabWorkspace(self.runtime, dispatch=self.dispatch),
         }
+        if self.dispatch:
+            self.dispatch_scope = DispatchScope(self)
+            self.workspace_names["home"] = StationOverview(self, self.workspace_names["home"])
+            for name in ("log", "modem", "station_lab"):
+                heading = self.workspace_names[name].findChild(QLabel, "PanelHeader")
+                if heading:
+                    heading.hide()
         for workspace in self.workspace_names.values():
             self.workspace_stack.addWidget(workspace)
         splitter.addWidget(self.workspace_stack)
@@ -364,6 +386,47 @@ class GuardianMainWindow(QMainWindow):
         outer.addWidget(splitter, 1)
         self.status_strip = self._build_status_strip()
         outer.addWidget(self.status_strip)
+        if self.dispatch:
+            root.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            outer.setContentsMargins(16, 12, 16, 6)
+            outer.setSpacing(11)
+            self.activity_panel.layout().setContentsMargins(14, 12, 14, 12)
+            self.activity_panel.layout().setSpacing(10)
+            self.status_strip.layout().setContentsMargins(14, 7, 14, 7)
+            self.second_radio_panel.setObjectName("SecondRadio")
+            self.second_radio_panel.layout().setContentsMargins(14, 10, 14, 12)
+            self.workspace_names["mail"].setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            self.radio_details = QWidget()
+            details = QVBoxLayout(self.radio_details)
+            details.setSpacing(10)
+            details.setContentsMargins(0, 0, 0, 0)
+            details.addWidget(self.operational_header)
+            details.addWidget(self.second_radio_panel)
+            self.radio_details.hide()
+            self.dispatch_bar = DispatchBar(self)
+            outer.insertWidget(0, self.dispatch_bar)
+            outer.insertWidget(1, self.radio_details)
+            outer.insertWidget(2, self.transfer_panel)
+            self.transfer_panel.setObjectName("DispatchTransfer")
+            self.transfer_panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            self.transfer_panel.layout().setContentsMargins(14, 10, 14, 10)
+            self.transfer_panel.layout().setSpacing(6)
+            context = QHBoxLayout()
+            context.addWidget(self.context_activity, 1)
+            self.queue_link = QPushButton(dual("Outbox →", "K odeslání →"))
+            self.queue_link.clicked.connect(lambda: self.open_folder(Folder.OUTBOX))
+            self.queue_link.hide()
+            context.addWidget(self.queue_link)
+            outer.insertLayout(3, context)
+            details.addWidget(self.metric_strip)
+            self.activity_panel.setMinimumWidth(245)
+            self.shell_splitter.setHandleWidth(12)
+            self.activity.setProperty("dispatch", True)
+            self.activity.setFont(QApplication.font())
+            self.activity.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+            self.status_strip.layout().setSpacing(8)
+            self._metric_layout.setSpacing(12)
+            self.dispatch_bar.show_workspace("home")
 
         self.statusBar().showMessage(
             tr("shell.ready")
@@ -381,6 +444,8 @@ class GuardianMainWindow(QMainWindow):
         if not hasattr(self, "shell_splitter"):
             return
         width = self.width() if width is None else int(width)
+        if self.dispatch and hasattr(self, "dispatch_bar"):
+            self.dispatch_bar.fit(width)
         compact = width < self.COMPACT_WIDTH
         if compact == getattr(self, "_compact_layout", None):
             if compact:
@@ -399,7 +464,7 @@ class GuardianMainWindow(QMainWindow):
             self.activity_panel.setVisible(False)
             self._resize_compact_splitter()
         else:
-            self.shell_splitter.setSizes([760, 420])
+            self.shell_splitter.setSizes([900, 315] if self.dispatch else [760, 420])
             self._header_operation.setMinimumWidth(285)
             self._metric_layout.setSpacing(20)
             self.activity_toggle.setVisible(False)
@@ -597,6 +662,10 @@ class GuardianMainWindow(QMainWindow):
         top.addWidget(heading)
         top.addStretch()
         top.addWidget(self.activity_count)
+        if self.dispatch:
+            log_link = QPushButton(dual("Log →", "Deník →"))
+            log_link.clicked.connect(self.workspace_actions["log"].trigger)
+            top.addWidget(log_link)
         layout.addLayout(top)
 
         self.activity = QPlainTextEdit()
@@ -725,6 +794,8 @@ class GuardianMainWindow(QMainWindow):
             from ..guard_mesh import guardian_status
             self.guard_mesh_panel.client.publish(guardian_status(self.runtime))
         self.second_radio_panel.refresh()
+        if self.dispatch:
+            self.dispatch_bar.refresh()
         self._poll_station_lab_offer()
         self.notifications.poll()
         self.runtime.events.drain()
@@ -789,11 +860,21 @@ class GuardianMainWindow(QMainWindow):
         if callable(refresh):
             refresh()
 
+    def open_folder(self, folder, message_id=None):
+        mail = self.workspace_names["mail"]
+        row = next(i for i, (_, key) in enumerate(mail.FOLDER_KEYS) if key == folder)
+        mail.folders.setCurrentRow(row)
+        self._show_workspace("mail")
+        if message_id is not None:
+            mail.open_message(message_id)
+
     def _show_workspace(self, name: str) -> None:
         workspace = self.workspace_names.get(name)
         if workspace is None:
             return
         self.workspace_stack.setCurrentWidget(workspace)
+        if self.dispatch:
+            self.dispatch_bar.show_workspace(name)
         self.workspace_actions[name].setChecked(True)
         refresh = getattr(workspace, "refresh", None)
         if callable(refresh):
@@ -832,7 +913,7 @@ class GuardianMainWindow(QMainWindow):
         self.spectrum_window.activateWindow()
 
     def show_spectrum_if_applicable(self) -> None:
-        if self.runtime.config.payload_backend == "vara_p2p":
+        if not self.dispatch and self.runtime.config.payload_backend == "vara_p2p":
             self.show_spectrum()
 
     def _sc_status(self):
@@ -887,7 +968,7 @@ class GuardianMainWindow(QMainWindow):
 
         mailbox = snapshot.mailbox
         context_items = []
-        if mailbox.unread:
+        if mailbox.unread and not self.dispatch:
             context_items.append(tr("context.unread", count=mailbox.unread))
         # A failed message stays in the outbox so it can be retried, but it is
         # not waiting to send -- report the two separately.
@@ -909,6 +990,8 @@ class GuardianMainWindow(QMainWindow):
             context_items.append(tr("context.vara_connecting"))
         self.context_activity.setText("  ·  ".join(context_items))
         self.context_activity.setVisible(bool(context_items))
+        if self.dispatch:
+            self.queue_link.setVisible(bool(mailbox.outbox))
         self.transfer_panel.apply(
             transfer_state(
                 snapshot,
@@ -1312,7 +1395,17 @@ class GuardianMainWindow(QMainWindow):
         HelpDialog(self).exec()
 
     def _rebuild_translated_ui(self) -> None:
+        if bool(QApplication.instance().property("guardianDispatch")) != (
+            current_layout(self.settings) == DISPATCH
+        ):
+            self.theme_controller.apply()
         current_name = "home"
+        if self.dispatch:
+            self.dispatch_scope.detach()
+            self.theme_controller.theme_changed.disconnect(self.dispatch_bar.set_theme)
+        previous_mail = self.workspace_names["mail"]
+        folder = previous_mail.folders.currentRow()
+        network_page = self.workspace_names["network"].tabs.currentIndex()
         log_filter = None
         if hasattr(self, "workspace_stack"):
             current_widget = self.workspace_stack.currentWidget()
@@ -1337,6 +1430,14 @@ class GuardianMainWindow(QMainWindow):
         self._build_menu()
         self._compact_layout = None
         self._build_shell()
+        self.workspace_names["mail"].folders.setCurrentRow(folder)
+        mail = self.workspace_names["mail"]
+        if previous_mail.selected_ids:
+            mail.selected_ids = previous_mail.selected_ids.copy()
+            mail.selected_id = previous_mail.selected_id
+            mail.current_id = previous_mail.current_id
+            mail.refresh()
+        self.workspace_names["network"].tabs.setCurrentIndex(network_page)
         self._update_responsive_layout(self.width())
         if log_filter is not None:
             log_workspace = self.workspace_names["log"]
@@ -1471,6 +1572,16 @@ class GuardianMainWindow(QMainWindow):
             tr("network.export_done", path=path), source="network"
         )
 
+    def _toggle_fullscreen(self) -> None:
+        if self.isFullScreen():
+            if getattr(self, "_before_fullscreen_maximized", False):
+                self.showMaximized()
+            else:
+                self.showNormal()
+        else:
+            self._before_fullscreen_maximized = self.isMaximized()
+            self.showFullScreen()
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._update_responsive_layout(event.size().width())
@@ -1481,6 +1592,8 @@ class GuardianMainWindow(QMainWindow):
             self.restoreGeometry(geometry)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self.dispatch:
+            self.dispatch_scope.detach()
         if hasattr(self, "guard_mesh_panel"):
             self.guard_mesh_panel.shutdown()
         self.warships_access.shutdown()

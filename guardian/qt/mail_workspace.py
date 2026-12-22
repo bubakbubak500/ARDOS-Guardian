@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -26,6 +27,9 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSplitter,
+    QStyle,
+    QStyledItemDelegate,
+    QTabBar,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
@@ -33,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from ..callsigns import normalize_address
 from ..i18n import dual, language, tr
+from .dispatch_theme import is_dispatch, space_dialog
 from .ardos_cz_panel import server_status
 from ..message import (
     Attachment,
@@ -70,6 +75,7 @@ class ComposeDialog(QDialog):
     # the top bit set, and those ids arrive at the slot silently truncated
     # into a negative number.
     queued = Signal(object)
+    draft_saved = Signal(object)
 
     def __init__(
         self,
@@ -79,15 +85,23 @@ class ComposeDialog(QDialog):
         reply_to: MailMessage | None = None,
         forward_from: MailMessage | None = None,
         destination: str = "",
+        draft: MailMessage | None = None,
     ) -> None:
         super().__init__(parent)
         self.runtime = runtime
         self.attachments: list[Attachment] = []
         self.field_widgets: dict[str, QLineEdit | QPlainTextEdit] = {}
         self.setWindowTitle(tr("compose.title"))
+        self.dispatch = getattr(parent, "dispatch", is_dispatch())
+        self.draft = draft
 
         outer = QVBoxLayout(self)
-        header = QFormLayout()
+        if self.dispatch:
+            title = QLabel(tr("compose.title"))
+            title.setObjectName("PanelHeader")
+            outer.addWidget(title)
+            outer.setContentsMargins(18, 14, 18, 14)
+            outer.setSpacing(10)
         self.destination = UppercaseLineEdit()
         self.destination.setPlaceholderText("OK1AAA")
         self.template = QComboBox()
@@ -104,9 +118,25 @@ class ComposeDialog(QDialog):
                 tr(f"priority.{priority.name.lower()}"),
                 int(priority),
             )
-        header.addRow(tr("compose.to"), self.destination)
-        header.addRow(tr("compose.template"), self.template)
-        header.addRow(tr("compose.priority"), self.priority)
+        if self.dispatch:
+            header = QGridLayout()
+            header.setHorizontalSpacing(12)
+            for col, (text, widget) in enumerate((
+                (tr("compose.to"), self.destination),
+                (tr("compose.template"), self.template),
+                (tr("compose.priority"), self.priority),
+            )):
+                if isinstance(widget, QComboBox):
+                    widget.setMinimumContentsLength(8)
+                    widget.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+                header.addWidget(QLabel(text), 0, col)
+                header.addWidget(widget, 1, col)
+                header.setColumnStretch(col, 2 if col == 1 else 1)
+        else:
+            header = QFormLayout()
+            header.addRow(tr("compose.to"), self.destination)
+            header.addRow(tr("compose.template"), self.template)
+            header.addRow(tr("compose.priority"), self.priority)
         outer.addLayout(header)
 
         self.template_description = QLabel()
@@ -121,6 +151,11 @@ class ComposeDialog(QDialog):
         self.form_layout = QFormLayout(self.form_host)
         self.form_layout.setContentsMargins(2, 4, 2, 4)
         self.form_layout.setVerticalSpacing(8)
+        if self.dispatch:
+            self.form_layout.setHorizontalSpacing(16)
+            self.form_layout.setVerticalSpacing(10)
+            self.form_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            self.form_layout.setContentsMargins(0, 4, 8, 4)
         self.form_layout.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
@@ -129,6 +164,7 @@ class ComposeDialog(QDialog):
 
         attachment_bar = QHBoxLayout()
         self.attachment_summary = QLabel(tr("compose.no_attachments"))
+        self.attachment_summary.setWordWrap(self.dispatch)
         self.attachment_summary.setObjectName("Metadata")
         attach = QPushButton(tr("compose.attach"))
         attach.clicked.connect(self._attach)
@@ -148,11 +184,31 @@ class ComposeDialog(QDialog):
         )
         buttons.accepted.connect(self._queue)
         buttons.rejected.connect(self.reject)
+        if self.dispatch:
+            buttons.button(QDialogButtonBox.StandardButton.Save).setObjectName("primaryAction")
+            self.save_draft = buttons.addButton(
+                dual("Save draft", "Uložit koncept"), QDialogButtonBox.ButtonRole.ActionRole
+            )
+            self.save_draft.clicked.connect(lambda: self._store(draft=True))
+            hint = QLabel(dual(
+                "Queueing does not transmit. Drafts keep the formatted text and attachments.",
+                "Zařazením do fronty se nevysílá. Koncept uchová výsledný text i přílohy.",
+            ))
+            hint.setObjectName("Metadata")
+            hint.setWordWrap(True)
+            outer.addWidget(hint)
         outer.addWidget(buttons)
 
         self._render_template()
         self.subject = self.field_widgets["subject"]
         self.body = self.field_widgets["body"]
+        if draft is not None and draft.folder == Folder.DRAFT:
+            self.destination.setText(draft.final_dest)
+            self.subject.setText(draft.subject)
+            self.body.setPlainText(draft.body)
+            self.attachments = list(draft.attachments)
+            self.priority.setCurrentIndex(max(0, self.priority.findData(draft.priority)))
+            self._update_attachment_summary()
         if destination:
             self.destination.setText(destination.strip().upper())
         if reply_to is not None:
@@ -188,11 +244,12 @@ class ComposeDialog(QDialog):
         )
 
     def _clear_form(self) -> None:
-        while self.form_layout.count():
-            item = self.form_layout.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
+        while self.form_layout.rowCount():
+            row = self.form_layout.takeRow(0)
+            for item in (row.labelItem, row.fieldItem):
+                if item is not None and (widget := item.widget()) is not None:
+                    widget.hide()
+                    widget.deleteLater()
         self.field_widgets.clear()
 
     def _render_template(self) -> None:
@@ -260,9 +317,12 @@ class ComposeDialog(QDialog):
     ATTACHMENT_WARN_BYTES = 200_000
 
     def _queue(self) -> None:
+        self._store(draft=False)
+
+    def _store(self, *, draft: bool) -> None:
         text = self.destination.text()
         destination = normalize_address(text, allow_group=True)
-        if not destination:
+        if not draft and not destination:
             QMessageBox.warning(
                 self,
                 tr("compose.title"),
@@ -270,7 +330,7 @@ class ComposeDialog(QDialog):
             )
             return
         attached = sum(item.size for item in self.attachments)
-        if attached > self.ATTACHMENT_WARN_BYTES:
+        if not draft and attached > self.ATTACHMENT_WARN_BYTES:
             answer = QMessageBox.question(
                 self,
                 tr("compose.large_attachments_title"),
@@ -297,18 +357,26 @@ class ComposeDialog(QDialog):
             }
             subject = message_form.subject(values) or message_form.display_name("en")
             body = message_form.render(values)
+        if self.draft is not None:
+            existing = self.runtime.mailstore.get(self.draft.msg_id)
+            if existing is None or existing.folder != Folder.DRAFT:
+                QMessageBox.warning(self, tr("compose.title"), tr("mail.not_found"))
+                return
+            message_id = self.draft.msg_id
+        else:
+            message_id = self.runtime.mailstore.next_id(self.runtime.config.callsign)
         message = MailMessage(
-            msg_id=self.runtime.mailstore.next_id(self.runtime.config.callsign),
+            msg_id=message_id,
             source=self.runtime.config.callsign,
-            final_dest=destination,
+            final_dest=text.strip() if draft else destination,
             subject=subject,
             body=body,
             attachments=list(self.attachments),
             priority=int(self.priority.currentData()),
             created=time.time(),
             hops=[self.runtime.config.callsign],
-            folder=Folder.OUTBOX,
-            status=Status.QUEUED,
+            folder=Folder.DRAFT if draft else Folder.OUTBOX,
+            status=Status.DRAFT if draft else Status.QUEUED,
         )
         self.runtime.mailstore.add(message)
         # The message is on disk, so the operator's work is done and the
@@ -317,6 +385,9 @@ class ComposeDialog(QDialog):
         # a message that was in fact queued.
         self.accept()
         self.runtime.refresh()
+        if draft:
+            self.draft_saved.emit(message.msg_id)
+            return
         self.runtime.events.publish(
             tr("event.mail_queued", id=message.msg_id, destination=destination),
             source="mail",
@@ -333,6 +404,10 @@ class MessageDialog(QDialog):
 
         outer = QVBoxLayout(self)
         header = QFormLayout()
+        space_dialog(outer)
+        if is_dispatch():
+            header.setHorizontalSpacing(16)
+            header.setVerticalSpacing(9)
         for label, value in (
             (tr("mail.peer"), f"{message.source} → {message.final_dest}"),
             (tr("mail.subject"), message.subject or tr("mail.no_subject")),
@@ -372,6 +447,72 @@ class MessageDialog(QDialog):
         )
 
 
+class _LetterDelegate(QStyledItemDelegate):
+    """Render the original row in one cell; IDs, sorting and selection stay native."""
+
+    def paint(self, painter, option, index):
+        palette = option.palette
+        selected = option.state & QStyle.StateFlag.State_Selected
+        rect = option.rect
+        painter.save()
+        painter.setClipRect(rect)
+        painter.fillRect(rect, palette.base())
+        if selected or option.state & QStyle.StateFlag.State_MouseOver:
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(palette.highlight() if selected else palette.alternateBase())
+            painter.drawRoundedRect(rect.adjusted(1, 2, -1, -2), 6, 6)
+        ink = palette.highlightedText() if selected else palette.text()
+        painter.setPen(ink.color())
+        font = option.font
+        font.setBold(True)
+        painter.setFont(font)
+        left, width = rect.left() + 12, max(5, rect.width() - 24)
+        peer = str(index.data())
+        time_text = str(index.siblingAtColumn(5).data() or "")
+        stamp = time_text[-5:] if ":" in time_text else ""
+        unread = bool(index.data(Qt.ItemDataRole.FontRole))
+        if unread:
+            painter.setRenderHint(painter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(palette.link())
+            painter.drawEllipse(left, rect.top() + 11, 7, 7)
+            painter.setPen(ink.color())
+        metrics = painter.fontMetrics()
+        indent = 14 if unread else 0
+        painter.drawText(left + indent, rect.top() + 20,
+                         metrics.elidedText(peer, Qt.TextElideMode.ElideRight, max(5, width - indent - 49)))
+        font.setBold(False)
+        font.setPixelSize(12)
+        painter.setFont(font)
+        painter.setPen(palette.link().color() if selected else palette.placeholderText().color())
+        painter.drawText(left + width - painter.fontMetrics().horizontalAdvance(stamp),
+                         rect.top() + 20, stamp)
+        painter.setPen(ink.color())
+        font.setPixelSize(13)
+        font.setBold(unread)
+        painter.setFont(font)
+        for column, y in ((1, 41), (2, 60)):
+            text = str(index.siblingAtColumn(column).data() or "")
+            if column == 2:
+                font.setBold(False)
+                font.setPixelSize(12)
+                painter.setFont(font)
+                if not selected:
+                    painter.setPen(palette.placeholderText().color())
+                text += "   ·   " + str(index.siblingAtColumn(4).data() or "")
+                count = index.siblingAtColumn(3).data()
+                if count and count != "0":
+                    text += "   ·   " + tr("mail.attachments") + " " + str(count)
+            painter.drawText(left, rect.top() + y, painter.fontMetrics().elidedText(
+                text, Qt.TextElideMode.ElideRight, width
+            ))
+        if not selected:
+            painter.setPen(palette.mid().color())
+            painter.drawLine(left, rect.bottom(), left + width, rect.bottom())
+        painter.restore()
+
+
 class MailWorkspace(QWidget):
     FOLDER_KEYS = (
         ("mail.inbox", Folder.INBOX),
@@ -381,8 +522,11 @@ class MailWorkspace(QWidget):
         ("mail.drafts", Folder.DRAFT),
     )
 
-    def __init__(self, runtime: ShellRuntime, parent=None) -> None:
+    def __init__(self, runtime: ShellRuntime, parent=None, *, dispatch=False) -> None:
         super().__init__(parent)
+        self.dispatch = dispatch
+        if dispatch:
+            self.setObjectName("DispatchMail")
         self.runtime = runtime
         self.folder = Folder.INBOX
         # ``selected_id`` remains the primary row for the reader and for
@@ -396,6 +540,9 @@ class MailWorkspace(QWidget):
         self._attachments: list[Attachment] = []
         outer = QVBoxLayout(self)
         outer.setContentsMargins(10, 8, 10, 8)
+        if dispatch:
+            outer.setContentsMargins(12, 12, 12, 12)
+            outer.setSpacing(12)
         top = QHBoxLayout()
         self.title_label = QLabel()
         self.title_label.setObjectName("PanelHeader")
@@ -408,22 +555,50 @@ class MailWorkspace(QWidget):
         # something to the net, so this is where the control belongs.
         self.alert_button = QPushButton()
         self.alert_button.clicked.connect(self.send_alert)
-        top.addWidget(self.title_label)
-        top.addStretch()
+        if dispatch:
+            self.title_label.setParent(self)
+            self.title_label.hide()
+            self.folder_tabs = QTabBar()
+            self.folder_tabs.setObjectName("Folders")
+            self.folder_tabs.setExpanding(False)
+            self.folder_tabs.setUsesScrollButtons(True)
+            self.folder_tabs.setElideMode(Qt.TextElideMode.ElideNone)
+            for key, _folder in self.FOLDER_KEYS:
+                self.folder_tabs.addTab(tr(key))
+            self.folder_tabs.setDrawBase(False)
+            top.addWidget(self.folder_tabs, 1)
+            self.table_toggle = QPushButton(dual("Table view", "Tabulka"))
+            self.table_toggle.setCheckable(True)
+            top.addWidget(self.table_toggle)
+        else:
+            top.addWidget(self.title_label)
+        if not dispatch:
+            top.addStretch()
         top.addWidget(self.refresh_button)
         top.addWidget(self.alert_button)
-        top.addWidget(self.compose_button)
+        if dispatch:
+            self.compose_button.setParent(self)
+            self.compose_button.hide()
+        else:
+            top.addWidget(self.compose_button)
         outer.addLayout(top)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
         self.folders = QListWidget()
         self.folders.setMaximumWidth(190)
         for _key, _folder in self.FOLDER_KEYS:
             self.folders.addItem("")
         self.folders.currentRowChanged.connect(self._select_folder)
-        splitter.addWidget(self.folders)
+        if dispatch:
+            self.folders.setParent(self)
+            self.folders.hide()
+            self.folder_tabs.currentChanged.connect(self.folders.setCurrentRow)
+            self.folders.currentRowChanged.connect(self.folder_tabs.setCurrentIndex)
+        else:
+            splitter = QSplitter(Qt.Orientation.Horizontal)
+            splitter.addWidget(self.folders)
 
         content = QSplitter(Qt.Orientation.Vertical)
+        self.content = content
         self.messages = RowTable(0, 6)
         self.messages.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection
@@ -454,14 +629,35 @@ class MailWorkspace(QWidget):
         content.addWidget(self.messages)
 
         reader = QWidget()
+        if dispatch:
+            reader.setObjectName("DispatchReader")
+            reader.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            self.content.setHandleWidth(12)
         reader_layout = QVBoxLayout(reader)
-        reader_layout.setContentsMargins(0, 4, 0, 0)
+        if dispatch:
+            reader_layout.setContentsMargins(14, 14, 14, 14)
+            reader_layout.setSpacing(9)
+        else:
+            reader_layout.setContentsMargins(0, 4, 0, 0)
         self.reader = QPlainTextEdit()
         self.reader.setReadOnly(True)
+        if dispatch:
+            self.reader_heading = QLabel()
+            self.reader_heading.setTextFormat(Qt.TextFormat.PlainText)
+            self.reader_heading.setWordWrap(True)
+            self.reader_heading.setObjectName("PanelHeader")
+            self.reader_heading.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            reader_layout.addWidget(self.reader_heading)
+            self.reader_details = QLabel()
+            self.reader_details.setTextFormat(Qt.TextFormat.PlainText)
+            self.reader_details.setWordWrap(True)
+            self.reader_details.setObjectName("LetterDetails")
+            self.reader_details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            reader_layout.addWidget(self.reader_details)
         reader_layout.addWidget(self.reader, 1)
 
         self.attachment_bar = QWidget()
-        attachment_row = QHBoxLayout(self.attachment_bar)
+        attachment_row = QVBoxLayout(self.attachment_bar) if dispatch else QHBoxLayout(self.attachment_bar)
         attachment_row.setContentsMargins(0, 4, 0, 0)
         self.attachment_label = QLabel()
         self.attachment_label.setObjectName("Metadata")
@@ -475,13 +671,15 @@ class MailWorkspace(QWidget):
         self.save_all_button.clicked.connect(self.save_all_attachments)
         attachment_row.addWidget(self.attachment_label)
         attachment_row.addWidget(self.attachment_picker, 1)
-        attachment_row.addWidget(self.open_attachment_button)
-        attachment_row.addWidget(self.save_attachment_button)
-        attachment_row.addWidget(self.save_all_button)
+        attachment_buttons = QHBoxLayout() if dispatch else attachment_row
+        if dispatch:
+            attachment_row.addLayout(attachment_buttons)
+        attachment_buttons.addWidget(self.open_attachment_button)
+        attachment_buttons.addWidget(self.save_attachment_button)
+        attachment_buttons.addWidget(self.save_all_button)
         self.attachment_bar.setVisible(False)
         reader_layout.addWidget(self.attachment_bar)
 
-        actions = QHBoxLayout()
         self.reply_button = QPushButton()
         self.reply_button.clicked.connect(self.reply)
         self.forward_button = QPushButton()
@@ -491,22 +689,75 @@ class MailWorkspace(QWidget):
         self.send_button.clicked.connect(self.send_selected)
         self.delete_button = QPushButton()
         self.delete_button.clicked.connect(self.delete_selected)
-        actions.addWidget(self.reply_button)
-        actions.addWidget(self.forward_button)
-        actions.addWidget(self.send_button)
         self.leave_button = QPushButton(dual("Leave a message", "Zanechat zprávu"))
         self.leave_button.clicked.connect(self.leave_selected)
-        actions.addWidget(self.leave_button)
-        actions.addStretch()
-        actions.addWidget(self.delete_button)
+        if dispatch:
+            actions = QGridLayout()
+            self.edit_draft = QPushButton(dual("Edit draft", "Upravit koncept"))
+            self.edit_draft.setObjectName("primaryAction")
+            self.edit_draft.clicked.connect(self._edit_draft)
+            actions.addWidget(self.edit_draft, 0, 0)
+            self.reply_button.setObjectName("primaryAction")
+            actions.addWidget(self.reply_button, 0, 0)
+            actions.addWidget(self.forward_button, 0, 1)
+            actions.addWidget(self.delete_button, 0, 2)
+            actions.addWidget(self.send_button, 1, 0, 1, 2)
+            actions.addWidget(self.leave_button, 1, 2)
+        else:
+            actions = QHBoxLayout()
+            actions.addWidget(self.reply_button)
+            actions.addWidget(self.forward_button)
+            actions.addWidget(self.send_button)
+            actions.addWidget(self.leave_button)
+            actions.addStretch()
+            actions.addWidget(self.delete_button)
         reader_layout.addLayout(actions)
         content.addWidget(reader)
         content.setSizes([300, 280])
-        splitter.addWidget(content)
-        splitter.setStretchFactor(1, 1)
-        outer.addWidget(splitter, 1)
+        if dispatch:
+            content.setChildrenCollapsible(False)
+            self.messages.setMinimumSize(204, 104)
+            self.messages.setMouseTracking(True)
+            self.messages.empty_text = dual("No messages here", "Žádné zprávy")
+            self.reader.setMinimumHeight(84)
+            self._letter_delegate = _LetterDelegate(self.messages)
+            self.table_toggle.toggled.connect(self._display_mode)
+            outer.addWidget(content, 1)
+            self.messages.sortItems(5, Qt.SortOrder.DescendingOrder)
+            self._display_mode(False)
+        else:
+            splitter.addWidget(content)
+            splitter.setStretchFactor(1, 1)
+            outer.addWidget(splitter, 1)
         self.retranslate_ui()
         self.folders.setCurrentRow(0)
+
+    def _display_mode(self, table):
+        view = self.messages
+        view.setItemDelegateForColumn(0, None if table else self._letter_delegate)
+        view.horizontalHeader().setVisible(table)
+        view.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.Interactive if table else QHeaderView.ResizeMode.Stretch
+        )
+        for index in range(1, view.columnCount()):
+            view.setColumnHidden(index, not table)
+        if table:
+            view.setColumnWidth(0, 130)
+        view.verticalHeader().setDefaultSectionSize(27 if table else 72)
+        self.table_toggle.setText(dual("List view", "Seznam") if table else dual("Table view", "Tabulka"))
+        self._arrange_reader()
+
+    def _arrange_reader(self):
+        vertical = self.table_toggle.isChecked() or self.width() < 660
+        orientation = Qt.Orientation.Vertical if vertical else Qt.Orientation.Horizontal
+        if self.content.orientation() != orientation:
+            self.content.setOrientation(orientation)
+            self.content.setSizes([200, 320] if vertical else [300, 490])
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.dispatch and hasattr(self, "content"):
+            self._arrange_reader()
 
     def retranslate_ui(self) -> None:
         self.title_label.setText(tr("mail.title"))
@@ -514,7 +765,8 @@ class MailWorkspace(QWidget):
         self.alert_button.setText(tr("alert.send"))
         self.refresh_button.setText(tr("mail.refresh"))
         self._set_message_headers()
-        self.reader.setPlaceholderText(tr("mail.select"))
+        if not self.dispatch:
+            self.reader.setPlaceholderText(tr("mail.select"))
         self.attachment_label.setText(tr("mail.attachments"))
         self.open_attachment_button.setText(tr("mail.attachment_open"))
         self.save_attachment_button.setText(tr("mail.attachment_save"))
@@ -530,6 +782,11 @@ class MailWorkspace(QWidget):
     def _select_folder(self, row: int) -> None:
         if 0 <= row < len(self.FOLDER_KEYS):
             self.folder = self.FOLDER_KEYS[row][1]
+            if self.dispatch:
+                self.send_button.setVisible(self.folder in (Folder.OUTBOX, Folder.TRANSIT))
+                self.leave_button.setVisible(self.folder == Folder.OUTBOX)
+                self.reply_button.setVisible(self.folder == Folder.INBOX)
+                self.edit_draft.setVisible(self.folder == Folder.DRAFT)
             self._clear_selection()
             self.refresh()
 
@@ -592,9 +849,24 @@ class MailWorkspace(QWidget):
         finally:
             self.messages.blockSignals(False)
         self.reader.clear()
+        if self.dispatch:
+            empty = not self.messages.rowCount()
+            self.reader_heading.setText(
+                dual("This folder is empty", "Složka je prázdná") if empty else
+                dual("Select a message", "Vyberte zprávu")
+            )
+            self.reader_details.setText(
+                dual("Use New message to write to another station.",
+                     "Pro napsání jiné stanici použijte tlačítko Nová zpráva.")
+                if empty else dual("Double-click to open in a separate window.",
+                                   "Dvojklikem otevřete zprávu v samostatném okně.")
+            )
         self.reply_button.setEnabled(False)
         self.forward_button.setEnabled(False)
         self.send_button.setEnabled(False)
+        if self.dispatch:
+            self.leave_button.setEnabled(False)
+            self.edit_draft.setEnabled(False)
         self.delete_button.setEnabled(False)
         self._show_attachments(None)
 
@@ -739,6 +1011,12 @@ class MailWorkspace(QWidget):
             self.folders.item(index).setText(
                 f"{tr(key)} ({counts.get(folder, 0)}{suffix})"
             )
+            if self.dispatch:
+                text = f"{tr(key)}  {counts.get(folder, 0)}"
+                if unread:
+                    text += f"  ● {unread}"
+                self.folder_tabs.setTabText(index, text)
+                self.folder_tabs.setTabToolTip(index, self.folders.item(index).text())
         current_id = self.current_id
         current_index = self.messages.currentIndex()
         if current_index.isValid():
@@ -843,6 +1121,17 @@ class MailWorkspace(QWidget):
         else:
             self._render_selected(mark_read=False)
 
+    def open_message(self, message_id: int) -> None:
+        # A newly shown table may not have laid out its columns yet. Drive
+        # the same selection state as a user click without relying on geometry.
+        if message_id not in {row["msg_id"] for row in self.runtime.mailstore.list(self.folder)}:
+            return
+        self.selected_ids = {message_id}
+        self.current_id = self.selected_id = message_id
+        self._render_selected(mark_read=True)
+        self.refresh()
+        self.messages.scrollTo(self.messages.currentIndex())
+
     def _open_selected(self) -> None:
         selected_rows = self.messages.selectionModel().selectedRows()
         if not selected_rows:
@@ -878,6 +1167,11 @@ class MailWorkspace(QWidget):
 
     def _render_selected(self, *, mark_read: bool) -> None:
         if len(self.selected_ids) != 1:
+            if self.dispatch:
+                self.leave_button.setEnabled(False)
+                self.edit_draft.setEnabled(False)
+                self.reader_heading.clear()
+                self.reader_details.clear()
             signature = ("multiple", tuple(sorted(self.selected_ids)), self.current_id)
             if signature == self._reader_signature:
                 return
@@ -908,6 +1202,11 @@ class MailWorkspace(QWidget):
         message = self.runtime.mailstore.get(self.selected_id)
         if message is None:
             self._reader_signature = ("missing", self.selected_id, language().value)
+            if self.dispatch:
+                self.leave_button.setEnabled(False)
+                self.edit_draft.setEnabled(False)
+                self.reader_heading.clear()
+                self.reader_details.clear()
             self.reader.setPlainText(tr("mail.not_found"))
             self.reply_button.setEnabled(False)
             self.forward_button.setEnabled(False)
@@ -917,24 +1216,34 @@ class MailWorkspace(QWidget):
             return
         self._reader_signature = signature
         route = " -> ".join(message.hops) or "-"
+        status = server_status(self.runtime.mailstore.server_path(message.msg_id)) or tr(f"status.{message.status}")
         attachments = "\n".join(
             f"  {item.name} ({item.size} B)" for item in message.attachments
         ) or f"  {tr('mail.none')}"
-        self.reader.setPlainText(
-            tr(
+        if self.dispatch:
+            self.reader_heading.setText(message.subject or tr("mail.no_subject"))
+            details = f"{message.source}   →   {message.final_dest}    ·    {status}"
+            if message.hops:
+                details += "    ·    " + route
+            self.reader_details.setText(details)
+            self.reader.setPlainText(message.body)
+        else:
+            self.reader.setPlainText(tr(
                 "mail.reader",
                 source=message.source,
                 dest=message.final_dest,
                 subject=message.subject,
-                status=server_status(self.runtime.mailstore.server_path(message.msg_id)) or tr(f"status.{message.status}"),
+                status=status,
                 route=route,
                 attachments=attachments,
                 line="-" * 52,
                 body=message.body,
-            )
-        )
+            ))
         self.reply_button.setEnabled(message.folder == Folder.INBOX)
         self.forward_button.setEnabled(True)
+        if self.dispatch:
+            self.leave_button.setEnabled(message.folder == Folder.OUTBOX)
+            self.edit_draft.setEnabled(message.folder == Folder.DRAFT)
         self.send_button.setEnabled(
             message.folder in (Folder.OUTBOX, Folder.TRANSIT)
         )
@@ -950,8 +1259,20 @@ class MailWorkspace(QWidget):
             return
         MessageDialog(message, self).exec()
 
+    def _edit_draft(self):
+        if self.folder != Folder.DRAFT or len(self.selected_ids) != 1:
+            return
+        draft = self.runtime.mailstore.get(self.selected_id)
+        if draft and draft.folder == Folder.DRAFT:
+            dialog = ComposeDialog(self.runtime, self, draft=draft)
+            dialog.draft_saved.connect(lambda _: self.refresh())
+            dialog.queued.connect(lambda _: self.refresh())
+            dialog.exec()
+
     def compose(self, *, reply_to: MailMessage | None = None, forward_from: MailMessage | None = None) -> None:
         dialog = ComposeDialog(self.runtime, self, reply_to=reply_to, forward_from=forward_from)
+        if self.dispatch:
+            dialog.draft_saved.connect(lambda _: self.refresh())
         dialog.queued.connect(lambda _message_id: self.refresh())
         dialog.exec()
 

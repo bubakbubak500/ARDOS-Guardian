@@ -787,6 +787,8 @@ class AudioControlTransport(ControlTransport):
         #: Optional sink handed every received block, for recording the audio to
         #: a file. Set by `Operations.start_recording`; None the rest of the time.
         self.on_audio = None
+        # Optional input-only display. Never reuse or displace a recorder.
+        self.spectrum_sink = None
 
         self._sd = None
         self._stream = None
@@ -1262,7 +1264,12 @@ class AudioControlTransport(ControlTransport):
                         self._acquisition_ready_at, acquired + self._acquisition_hold,
                     )
                     self._tx_condition.notify_all()
-            self._rx_buf.extend(block.copy())
+            captured = block.copy()
+            self._rx_buf.extend(captured)
+        sink = self.spectrum_sink
+        if sink is not None:
+            # Only enqueue the existing copy. No Qt or FFT on PortAudio.
+            sink.append(captured)
         if self.on_audio is not None:
             # A recorder taps the stream here rather than opening a second handle
             # on the same device, so a capture is exactly the audio the modem is

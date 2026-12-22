@@ -6,8 +6,6 @@ resolved PHY geometry and policy values used by the active backend.
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -21,7 +19,6 @@ from PySide6.QtWidgets import (
 
 from ..config import SC_FTN_BANDWIDTHS, SC_FTN_WAVEFORM
 from ..ofdm.automatic import automatic_g2_policy
-from ..waveforms.config import profile_for
 from ..i18n import dual, tr
 
 
@@ -30,7 +27,7 @@ class ModemWorkspace(QWidget):
 
     bandwidth_changed = Signal(str)
 
-    def __init__(self, runtime, parent=None) -> None:
+    def __init__(self, runtime, parent=None, *, dispatch=False) -> None:
         super().__init__(parent)
         self.runtime = runtime
         self._updating = False
@@ -98,6 +95,16 @@ class ModemWorkspace(QWidget):
         self.fields: dict[str, QLabel] = {}
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        if dispatch:
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(12)
+            row.setContentsMargins(16, 14, 16, 14)
+            row.setSpacing(12)
+            fact_layout.setContentsMargins(16, 14, 16, 14)
+            fact_layout.setSpacing(14)
+            form.setHorizontalSpacing(24)
+            form.setVerticalSpacing(10)
+            form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         for key, label in (
             ("profile", dual("Profile", "Profil")),
             ("occupied", dual("Occupied band", "Zabírané pásmo")),
@@ -161,23 +168,9 @@ class ModemWorkspace(QWidget):
         displaying the catalogue object directly would make the operator page
         disagree with :class:`OfdmVhfBackend` and its airtime accounting.
         """
-        profile = profile_for(SC_FTN_WAVEFORM, width)
-        overrides = {
-            name: value
-            for name, value in (
-                ("center_hz", policy.center_hz),
-                ("nyquist_symbol_rate", policy.nyquist_symbol_rate),
-                ("symbol_rate", policy.symbol_rate),
-            )
-            if value is not None
-        }
-        return replace(
-            profile,
-            bootstrap_modulation=policy.bootstrap_modulation,
-            data_acquisition_lead_seconds=policy.acquisition_lead_seconds,
-            reference_metric_blocks=policy.reference_metric_blocks,
-            **overrides,
-        )
+        if width != policy.bandwidth:
+            raise ValueError("the policy and displayed bandwidth must match")
+        return policy.effective_profile()
 
     def refresh(self) -> None:
         """Recompute all displayed facts from current config and policy."""

@@ -10,6 +10,8 @@ from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
 from ..assets import check_path, dash_path, stylesheet_url
+from .appearance import DISPATCH, current_layout
+from .dispatch_theme import dispatch_styles, dispatch_tokens
 
 
 class ThemePreference(StrEnum):
@@ -149,14 +151,17 @@ def _palette(tokens: ThemeTokens) -> QPalette:
     return palette
 
 
-def stylesheet(tokens: ThemeTokens) -> str:
+def stylesheet(tokens: ThemeTokens, *, dispatch: bool = False) -> str:
     # Claiming ::indicator in the sheet stops the widget style drawing the tick,
     # so the tick has to come from here as an image.
     check = stylesheet_url(check_path(tokens.text_inverse))
     dash = stylesheet_url(dash_path(tokens.text_inverse))
+    # Dispatch paints the canvas once. Layout wrappers must let the enclosing
+    # surface show through, including the corners of rounded controls.
+    fill = "" if dispatch else f"background: {tokens.application_background};"
     return f"""
 * {{ font-size: {tokens.ui_font_px}px; }}
-QWidget {{ color: {tokens.text_primary}; background: {tokens.application_background}; }}
+QWidget {{ color: {tokens.text_primary}; {fill} }}
 QMainWindow, QDialog {{ background: {tokens.application_background}; }}
 QMenuBar {{
     background: {tokens.surface_1};
@@ -381,11 +386,11 @@ class ThemeController(QObject):
 
     @property
     def tokens(self) -> ThemeTokens:
-        return (
-            DARK_TOKENS
-            if self.effective_theme == ThemePreference.DARK
-            else LIGHT_TOKENS
-        )
+        dark = self.effective_theme == ThemePreference.DARK
+        base = DARK_TOKENS if dark else LIGHT_TOKENS
+        if current_layout(self.settings) == DISPATCH:
+            return dispatch_tokens(base, dark)
+        return base
 
     def set_preference(self, preference: ThemePreference | str) -> None:
         value = ThemePreference(preference)
@@ -395,8 +400,21 @@ class ThemeController(QObject):
 
     def apply(self) -> None:
         tokens = self.tokens
-        self.application.setPalette(_palette(tokens))
-        self.application.setStyleSheet(stylesheet(tokens))
+        dispatch = current_layout(self.settings) == DISPATCH
+        self.application.setProperty("guardianDispatch", dispatch)
+        palette = _palette(tokens)
+        if dispatch:
+            palette.setColor(QPalette.ColorRole.Mid, QColor(tokens.divider))
+            palette.setColor(QPalette.ColorRole.Button, QColor(tokens.surface_1))
+        if self.application.palette() != palette:
+            self.application.setPalette(palette)
+        sheet = stylesheet(tokens, dispatch=dispatch)
+        if dispatch:
+            sheet += dispatch_styles(tokens)
+        # Re-polishing every station dialog on an unrelated settings change
+        # can block the protocol timers, especially with both radio editors.
+        if self.application.styleSheet() != sheet:
+            self.application.setStyleSheet(sheet)
         self.theme_changed.emit(tokens)
 
     def _system_theme_changed(self, _scheme) -> None:

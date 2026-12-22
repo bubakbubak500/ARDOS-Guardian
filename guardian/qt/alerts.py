@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
+from .dispatch_theme import is_dispatch, space_dialog
 from ..operations import AlertRecord
 from ..protocol import ALERTS, Priority, alert_kind
 
@@ -122,12 +123,19 @@ class AlertDialog(QDialog):
         self.setMinimumWidth(420)
 
         outer = QVBoxLayout(self)
+        space_dialog(outer)
+        if is_dispatch():
+            heading = QLabel(self.windowTitle())
+            heading.setObjectName("PanelHeader")
+            outer.addWidget(heading)
         intro = QLabel(tr("alert.dialog_intro"))
         intro.setObjectName("Metadata")
         intro.setWordWrap(True)
         outer.addWidget(intro)
 
         form = QFormLayout()
+        if is_dispatch():
+            form.setSpacing(10)
         self.kind_picker = QComboBox()
         for kind in ALERTS:
             self.kind_picker.addItem(tr(kind.key), kind.code)
@@ -157,6 +165,8 @@ class AlertDialog(QDialog):
         outer.addLayout(form)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        if is_dispatch():
+            buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("common.cancel"))
         self.send_button = buttons.addButton(
             tr("alert.dialog_send"),
             QDialogButtonBox.ButtonRole.AcceptRole,

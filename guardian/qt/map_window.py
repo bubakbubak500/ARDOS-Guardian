@@ -59,6 +59,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..i18n import dual, tr
+from .dispatch_theme import is_dispatch, space_dialog
 from ..location import LocationFailure, LocationFix, LocationSource
 from ..message import Folder, Status
 from .alerts import alert_headline
@@ -1073,6 +1074,12 @@ class OfflineAreaDialog(QDialog):
         self._plan: list[tuple[int, int, int]] = []
         self.setWindowTitle(tr("map.offline_title"))
         layout = QVBoxLayout(self)
+        space_dialog(layout)
+        if is_dispatch():
+            self.setMinimumWidth(390)
+            title = QLabel(self.windowTitle())
+            title.setObjectName("PanelHeader")
+            layout.addWidget(title)
         intro = QLabel(tr("map.offline_intro", limit=MAX_PREFETCH_TILES))
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -1203,10 +1210,11 @@ class MapWindow(QDialog):
         self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
 
         dialog_layout = QVBoxLayout(self)
+        space_dialog(dialog_layout)
         content = QWidget()
         outer = QVBoxLayout(content)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(6)
+        outer.setSpacing(12 if is_dispatch() else 6)
         outer.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         self.content_scroll = QScrollArea()
         self.content_scroll.setFrameShape(QFrame.Shape.NoFrame)

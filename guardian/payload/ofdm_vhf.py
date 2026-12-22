@@ -28,7 +28,6 @@ import json
 import threading
 import time
 import wave
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -897,26 +896,8 @@ class OfdmVhfBackend(PayloadBackend):
         self.policy = policy if self.automatic else None
         self.waveform_family = requested_family
         self.g2_bandwidth = requested_bandwidth
-        self.profile = experimental_profile_for(
-            self.waveform_family, self.g2_bandwidth
-        )
-        if self.automatic:
-            geometry = {
-                name: value for name, value in (
-                    ("center_hz", policy.center_hz),
-                    ("nyquist_symbol_rate", policy.nyquist_symbol_rate),
-                    ("symbol_rate", policy.symbol_rate),
-                ) if value is not None
-            }
-            self.profile = replace(
-                self.profile,
-                bootstrap_modulation=policy.bootstrap_modulation,
-                data_acquisition_lead_seconds=(
-                    policy.acquisition_lead_seconds
-                ),
-                reference_metric_blocks=policy.reference_metric_blocks,
-                **geometry,
-            )
+        self.profile = (policy.effective_profile() if self.automatic else
+                        experimental_profile_for(self.waveform_family, self.g2_bandwidth))
         self.codec = ExperimentalBurstCodec()
         self.requested_profile = ofdm_profile
         self.mcs_index = (policy.maximum_mcs if self.automatic else int(g2_mcs))

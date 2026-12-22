@@ -11,7 +11,7 @@
 ![Radio](https://img.shields.io/badge/radio-HF%20%7C%20VHF%20%7C%20UHF-orange)
 [![Downloads](https://img.shields.io/github/downloads/bubakbubak500/ARDOS-Guardian/total?label=downloads)](../../releases)
 
-[Download Guardian](../../releases/latest) · [Explore the ecosystem](#one-ecosystem-several-ways-to-communicate) · [Project status](STATUS.md)
+[Download Guardian](../../releases/latest) · [What's new in 1.3.0 (CZ)](docs/RELEASE_NOTES_1.3.0.md) · [Explore the ecosystem](#one-ecosystem-several-ways-to-communicate) · [Project status](STATUS.md)
 
 ☕ **Like Guardian?**
 

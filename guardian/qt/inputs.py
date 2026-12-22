@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtGui import QValidator
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPainter, QValidator
 from PySide6.QtWidgets import (
     QLineEdit,
     QSpinBox,
@@ -87,6 +88,19 @@ class _RowFocusDelegate(QStyledItemDelegate):
 
 class RowTable(QTableWidget):
     """A read-only table that marks one whole row instead of single cells."""
+
+    empty_text = ""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.empty_text and not self.rowCount():
+            with QPainter(self.viewport()) as painter:
+                painter.setPen(self.palette().placeholderText().color())
+                painter.drawText(
+                    self.viewport().rect().adjusted(10, 0, -10, 0),
+                    Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                    self.empty_text,
+                )
 
     def __init__(self, rows: int, columns: int, parent=None) -> None:
         super().__init__(rows, columns, parent)

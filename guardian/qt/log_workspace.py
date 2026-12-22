@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
@@ -20,7 +21,7 @@ from .log_format import render_events
 
 
 class LogWorkspace(QWidget):
-    def __init__(self, runtime: ShellRuntime, parent=None) -> None:
+    def __init__(self, runtime: ShellRuntime, parent=None, *, dispatch=False) -> None:
         super().__init__(parent)
         self.runtime = runtime
         outer = QVBoxLayout(self)
@@ -41,9 +42,16 @@ class LogWorkspace(QWidget):
         copy.clicked.connect(lambda: self.viewer.selectAll())
         copy.clicked.connect(self._copy)
         top.addWidget(title)
-        top.addStretch()
+        if dispatch:
+            self.setObjectName("DispatchLog")
+            self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+            outer.setContentsMargins(14, 14, 14, 14)
+            outer.setSpacing(12)
+            top.setSpacing(9)
+        else:
+            top.addStretch()
         top.addWidget(self.level)
-        top.addWidget(self.search)
+        top.addWidget(self.search, int(dispatch))
         top.addWidget(copy)
         outer.addLayout(top)
         self.viewer = QPlainTextEdit()

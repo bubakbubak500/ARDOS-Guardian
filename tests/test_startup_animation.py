@@ -24,7 +24,7 @@ def test_production_bootstrap_waits_for_animation_before_readiness(monkeypatch):
         def __getattr__(self, name):
             return lambda *args: None
         def exec(self):
-            assert events == ["window", "animation"]
+            assert events == ["choice", "window", "animation"]
             window.startup_animation.finished.callback()
 
     class FakeAnimation:
@@ -42,13 +42,14 @@ def test_production_bootstrap_waits_for_animation_before_readiness(monkeypatch):
     monkeypatch.delenv("GUARDIAN_STARTUP_PREVIEW", raising=False)
     monkeypatch.setattr(bootstrap, "QApplication", SimpleNamespace(instance=lambda: FakeApplication()))
     monkeypatch.setattr(bootstrap, "QSettings", lambda: SimpleNamespace(value=lambda *args: "en"))
+    monkeypatch.setattr(bootstrap, "choose_once", lambda settings: events.append("choice") or True)
     monkeypatch.setattr(bootstrap, "ShellRuntime", lambda: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(bootstrap, "GuardianMainWindow", lambda *args: window)
     monkeypatch.setattr(bootstrap, "start_probe_from_environment", lambda *args: None)
     monkeypatch.setattr(bootstrap, "QTimer", SimpleNamespace(singleShot=lambda delay, callback: callback()))
     monkeypatch.setattr(startup_animation, "StartupAnimation", FakeAnimation)
     bootstrap.main()
-    assert events == ["window", "animation", "spectrum", "readiness"]
+    assert events == ["choice", "window", "animation", "spectrum", "readiness"]
 
 
 def test_startup_blocks_dismissal_then_releases_parent():

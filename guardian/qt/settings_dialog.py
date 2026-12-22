@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -45,6 +46,7 @@ from ..radio.digirig import AUDIO_PTT, SERIAL_PTT, list_gpio_devices
 from ..radio.presets import CURATED, load_hamlib_models
 from ..radio.usb_serial import list_serial_ports, port_device
 from .theme import ThemePreference
+from .appearance import DISPATCH, LAYOUT_KEY, current_layout, layouts
 from .inputs import FrequencySpinBox, UppercaseLineEdit, callsign_list
 from .window_geometry import fit_dialog_to_screen
 
@@ -164,7 +166,23 @@ class SettingsDialog(QDialog):
         outer.addWidget(self.error)
 
         self.tabs = QTabWidget()
-        outer.addWidget(self.tabs, 1)
+        modern = current_layout(self.settings) == DISPATCH
+        self.dispatch = not radio_only and modern
+        if self.dispatch:
+            intro.setText(tr("settings.title"))
+            intro.setObjectName("SettingsHeading")
+            outer.setContentsMargins(18, 16, 18, 16)
+            outer.setSpacing(14)
+            panes = QHBoxLayout()
+            panes.setSpacing(14)
+            self.sections = QListWidget()
+            self.sections.setObjectName("Sections")
+            self.sections.setWordWrap(True)
+            panes.addWidget(self.sections)
+            panes.addWidget(self.tabs, 1)
+            outer.addLayout(panes, 1)
+        else:
+            outer.addWidget(self.tabs, 1)
         self._build_identity()
         self._build_radio()
         self._build_audio()
@@ -174,6 +192,11 @@ class SettingsDialog(QDialog):
         self._build_appearance(theme)
         self._build_ardos_cz()
         if radio_only:
+            if modern:
+                outer.setContentsMargins(0, 0, 0, 0)
+                self.setObjectName("EmbeddedRadio")
+                self.tabs.setObjectName("EmbeddedTabs")
+                self.tabs.tabBar().setDrawBase(False)
             for index in (0, 4, 5, 6, 7):
                 self.tabs.setTabVisible(index, False)
             self.tabs.setCurrentIndex(1)
@@ -187,8 +210,33 @@ class SettingsDialog(QDialog):
             self.guard_mesh_scroll.setWidgetResizable(True)
             self.guard_mesh_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
             self.guard_mesh_scroll.setWidget(self.guard_mesh_panel)
+            mesh_page = self.guard_mesh_scroll
+            if self.dispatch:
+                mesh_page = QWidget()
+                mesh_layout = QVBoxLayout(mesh_page)
+                mesh_layout.setContentsMargins(12, 16, 12, 8)
+                heading = QLabel("Guard Mesh")
+                heading.setObjectName("PanelHeader")
+                mesh_layout.addWidget(heading)
+                mesh_layout.addWidget(self.guard_mesh_scroll, 1)
             self._tab_scrolls.append(self.guard_mesh_scroll)
-            self.tabs.addTab(self.guard_mesh_scroll, "Guard Mesh")
+            self.tabs.addTab(mesh_page, "Guard Mesh")
+        titles = [self.tabs.tabText(i) for i in range(self.tabs.count())]
+        if modern:
+            # Tab bars interpret ampersands as accelerators. Section lists
+            # and headings are plain text and need the original captions.
+            for index, title in enumerate(titles):
+                self.tabs.setTabText(index, title.replace("&", "&&"))
+        if self.dispatch:
+            self.sections.addItems(titles)
+            self.sections.ensurePolished()
+            metrics = self.sections.fontMetrics()
+            widest = max(metrics.horizontalAdvance(title) for title in titles)
+            self.sections.setFixedWidth(max(202, widest + 56))
+            self.sections.currentRowChanged.connect(self.tabs.setCurrentIndex)
+            self.tabs.currentChanged.connect(self.sections.setCurrentRow)
+            self.sections.setCurrentRow(self.tabs.currentIndex())
+            self.tabs.tabBar().setDrawBase(False)
 
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -210,6 +258,10 @@ class SettingsDialog(QDialog):
             self.apply
         )
         outer.addWidget(self.buttons)
+        if self.dispatch:
+            save = self.buttons.button(QDialogButtonBox.StandardButton.Save)
+            save.setObjectName("primaryAction")
+            save.style().polish(save)
         if radio_only:
             self.buttons.hide()
         if not radio_only:
@@ -219,9 +271,27 @@ class SettingsDialog(QDialog):
                 minimum_size=(680, 420),
             )
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "sections"):
+            sidebar = event.size().width() >= 638 + self.sections.width()
+            self.sections.setVisible(sidebar)
+            self.tabs.tabBar().setVisible(not sidebar)
+            compact = event.size().height() < 540
+            self._second_heading.setVisible(not compact)
+            self._second_layout.setSpacing(7 if compact else 12)
+            self._second_layout.setContentsMargins(16, 8 if compact else 16, 16, 12)
+
     def _build_dual_radio(self, theme) -> None:
         page = QWidget()
         layout = QVBoxLayout(page)
+        if self.dispatch:
+            layout.setContentsMargins(18, 16, 18, 16)
+            layout.setSpacing(12)
+            heading = QLabel(dual("Two radios", "Dvě rádia"))
+            self._second_heading = heading
+            heading.setObjectName("PanelHeader")
+            layout.addWidget(heading)
         self.dual_radio_enabled = QCheckBox(dual("Enable two radios", "Zapnout dvě rádia"))
         self.dual_radio_enabled.setChecked(self.config.dual_radio_enabled)
         layout.addWidget(self.dual_radio_enabled)
@@ -233,14 +303,20 @@ class SettingsDialog(QDialog):
             "a CAT port. Při použití VARA používejte samostatné instance s odlišnými TCP porty "
             "a nastavte tyto porty i ve VARA. U AIOC / bez CAT zadejte skutečnou frekvenci rádia."))
         note.setWordWrap(True)
+        if self.dispatch:
+            note.setObjectName("Metadata")
         layout.addWidget(note)
         self._second_layout = layout
         self._second_theme = theme
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(page)
-        self._tab_scrolls.append(scroll)
-        self.tabs.addTab(scroll, dual("Two radios", "Dvě rádia"))
+        if self.dispatch:
+            # The embedded pages already scroll. Keep their tabs stationary.
+            self.tabs.addTab(page, heading.text())
+        else:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setWidget(page)
+            self._tab_scrolls.append(scroll)
+            self.tabs.addTab(scroll, dual("Two radios", "Dvě rádia"))
         self.dual_radio_enabled.toggled.connect(self._toggle_second_editor)
         self._toggle_second_editor(self.config.dual_radio_enabled)
 
@@ -252,6 +328,9 @@ class SettingsDialog(QDialog):
             second = (coordinator.radios[1] if coordinator and len(coordinator.radios) > 1 else None)
             self.second_editor = SettingsDialog(config, self._second_theme, self,
                 settings=self.settings, operations=second, radio_only=True)
+            if self.dispatch:
+                self.second_editor.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+                self.second_editor.setMinimumHeight(115)
             self._second_layout.addWidget(self.second_editor, 1)
         if self.second_editor is not None:
             self.second_editor.setVisible(enabled)
@@ -266,6 +345,13 @@ class SettingsDialog(QDialog):
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setHorizontalSpacing(16)
         layout.setVerticalSpacing(10)
+        if self.dispatch:
+            layout.setContentsMargins(20, 18, 20, 18)
+            heading = QLabel(title)
+            heading.setObjectName("PanelHeader")
+            layout.addRow(heading)
+        elif current_layout(self.settings) == DISPATCH:
+            layout.setContentsMargins(0, 4, 8, 8)
         layout.setFieldGrowthPolicy(
             QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
         )
@@ -436,7 +522,7 @@ class SettingsDialog(QDialog):
             detected=existing_rigctld(),
         )
         self.ptt_line = QComboBox()
-        self.ptt_line.addItems(["RTS", "DTR"])
+        self.ptt_line.addItems(["RTS", "DTR", "AIOC"])
         self.ptt_line.setCurrentText(self.config.ptt_line)
         self.digirig_ptt = QComboBox()
         for label, method in (
@@ -1050,6 +1136,19 @@ class SettingsDialog(QDialog):
         self.audio_status.setWordWrap(True)
         form.addRow(dual("Radio RX input", "Vstup RX rádia"), self.audio_input)
         form.addRow(dual("Radio TX output", "Výstup TX rádia"), self.audio_output)
+        self.audio_aioc = QCheckBox(dual("Use AIOC with a generic USB name",
+                                         "Používám AIOC s obecným názvem USB"))
+        self.audio_aioc.setChecked(self.config.audio_aioc is True)
+        form.addRow("SC-FTN", self.audio_aioc)
+        aioc_hint = QLabel(dual(
+            "AIOC is detected by output name or AIOC PTT. Until Auto Tune verifies this path, "
+            "SC-FTN data starts at up to 6.3% drive. Control audio is unchanged.",
+            "AIOC se rozpozná podle názvu výstupu nebo PTT AIOC. Do ověření přes Auto Tune "
+            "začínají data SC-FTN nejvýše na 6,3 %. Zvuk řízení se nemění.",
+        ))
+        aioc_hint.setObjectName("Metadata")
+        aioc_hint.setWordWrap(True)
+        form.addRow(aioc_hint)
         form.addRow(refresh, self.audio_status)
         self._refresh_audio_devices()
 
@@ -1462,10 +1561,17 @@ class SettingsDialog(QDialog):
         form = self._page(
             tr("settings.appearance"),
             dual(
-                "Theme and language are applied immediately after Save or Apply.",
-                "Motiv a jazyk se použijí ihned po uložení nebo použití změn.",
+                "Workspace, theme and language change when you click Save or Apply.",
+                "Rozhraní, motiv a jazyk se změní po volbě Uložit nebo Použít.",
             ),
         )
+        self.workspace_layout = QComboBox()
+        for key, label in layouts():
+            self.workspace_layout.addItem(label, key)
+        self.workspace_layout.setCurrentIndex(
+            self.workspace_layout.findData(current_layout(self.settings))
+        )
+        form.addRow(dual("Workspace", "Rozhraní"), self.workspace_layout)
         self.theme = QComboBox()
         self.theme.addItem(tr("theme.system"), ThemePreference.SYSTEM.value)
         self.theme.addItem(tr("theme.light"), ThemePreference.LIGHT.value)
@@ -1716,6 +1822,7 @@ class SettingsDialog(QDialog):
             setattr(cfg, field_name, value)
         cfg.audio_input = self.audio_input.currentText().strip()
         cfg.audio_output = self.audio_output.currentText().strip()
+        cfg.audio_aioc = self.audio_aioc.isChecked()
         cfg.vara_host = self.vara_host.text().strip()
         cfg.vara_fm_cmd_port = self.vara_fm_cmd.value()
         cfg.vara_fm_data_port = self.vara_fm_data.value()
@@ -1797,6 +1904,7 @@ class SettingsDialog(QDialog):
             cfg.second_radio = self.second_editor.config.radio_channel_profile()
         cfg.save()
         selected_language = self.selected_language
+        self.settings.setValue(LAYOUT_KEY, self.workspace_layout.currentData())
         self.settings.setValue("ui/language", selected_language.value)
         self.settings.sync()
         set_language(selected_language)

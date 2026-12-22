@@ -15,11 +15,12 @@ import numpy as np
 
 from .ardos_cz import HELD_STATES
 from .callsigns import normalize_address
-from .config import G2_MAX_TX_SCALE, StationConfig, config_dir
+from .config import AIOC_INITIAL_DRIVE, G2_MAX_TX_SCALE, StationConfig, config_dir
 from .install.dependencies import find_vara_fm, find_vara_hf
 from .i18n import dual
 from .message import Folder, MailMessage, MessageStore, Status
 from .modem import make_modem
+from .ofdm.automatic import automatic_g2_policy
 from .modem.audio import (
     PTT_LEAD_SECONDS,
     PTT_TAIL_SECONDS,
@@ -78,6 +79,7 @@ from .station_lab import (
     ProbeCommand,
     ProbeResult,
     QUICK_TUNE_BURSTS,
+    RecommendedPoint,
     WindowsGainController,
     full_plan,
     quick_plan,
@@ -1653,14 +1655,14 @@ class Operations:
         if family != "sc_ftn":
             raise ValueError("SC-FTN is the only production test waveform")
         from .waveforms import bench as experimental_bench
-        from .waveforms.config import profile_for, profile_or_default
+        from .waveforms.config import profile_or_default
 
         if profile_name:
             selected_profile = profile_or_default(profile_name)
             if selected_profile.family != family:
                 raise ValueError("test profile must be an SC-FTN profile")
         else:
-            selected_profile = profile_for(
+            selected_profile = self._calibration_profile(
                 family, bandwidth or self.config.g2_bandwidth
             )
         index = self.config.g2_mcs if mcs_index is None else int(mcs_index)
@@ -2060,6 +2062,11 @@ class Operations:
                 f"{status.peer} refused or cancelled calibration.",
                 f"{status.peer} kalibraci odmítl nebo zrušil.",
             )
+            if frame.next_hop == "VERSION":
+                status.error = dual(
+                    "Incompatible Auto Tune. Use Guardian 1.3 or later at both ends.",
+                    "Nekompatibilní Auto Tune. Na obou stranách použijte Guardian 1.3 nebo novější.",
+                )
             return
         if frame.type is FrameType.CAL_DONE:
             marker = frame.next_hop.strip().upper()
@@ -2381,14 +2388,18 @@ class Operations:
             self.config.g2_bandwidth,
         )
 
+    def _calibration_profile(self, family, bandwidth):
+        return automatic_g2_policy(
+            family, bandwidth, radio_backend=self.config.radio_backend,
+            radio_model=self.config.radio,
+        ).effective_profile()
+
     def _calibration_profile_codec(self, command: ProbeCommand):
         from .waveforms.framing import ExperimentalBurstCodec
 
         if str(command.waveform).strip().lower() != "sc_ftn":
             raise ValueError("station calibration supports SC-FTN only")
-        from .waveforms.config import profile_for
-
-        return profile_for("sc_ftn", command.bandwidth), ExperimentalBurstCodec()
+        return self._calibration_profile("sc_ftn", command.bandwidth), ExperimentalBurstCodec()
 
     def _build_calibration_waveform(
         self, command: ProbeCommand, total: int
@@ -2522,7 +2533,7 @@ class Operations:
                 str(waveform or c.g2_waveform).strip().lower(),
                 str(bandwidth or c.g2_bandwidth).strip().upper(),
                 f"policy-{int(c.g2_policy_version)}",
-                "radio-path-v3",
+                "aioc-repeat-v4" if c.uses_aioc_audio() else "radio-path-v3",
                 str(c.radio_backend).strip().lower(),
                 str(c.radio).strip(),
                 f"rig-{int(c.rig_model)}",
@@ -2572,13 +2583,18 @@ class Operations:
         # The profile value is an operator setting/default, so it is a usable
         # uncalibrated drive level.  Do not migrate v1/v2 records into the
         # radio-path-v3 key: a changed CAT port or host API is a new TX path.
+        ceiling = AIOC_INITIAL_DRIVE if c.uses_aioc_audio() else G2_MAX_TX_SCALE
         try:
-            return min(
-                G2_MAX_TX_SCALE,
-                max(0.001, float(c.g2_tx_scales.get("sc_ftn", 1.0))),
-            )
+            return min(ceiling, max(0.001, float(c.g2_tx_scales.get("sc_ftn", 1.0))))
         except (AttributeError, TypeError, ValueError):
-            return 1.0
+            return min(ceiling, 1.0)
+
+    def sc_ftn_drive(self) -> float | None:
+        """Read the active modem without querying audio drivers on the UI thread."""
+        payload = self.net.payload
+        if isinstance(payload, NegotiatedPayload):
+            payload = payload.backends.get("ofdm_vhf")
+        return getattr(payload, "tx_scale", None)
 
     def _apply_quick_station_level(
         self, waveform: str, bandwidth: str, scale: float
@@ -2586,7 +2602,8 @@ class Operations:
         if str(waveform).strip().lower() != "sc_ftn":
             raise ValueError("station calibration supports SC-FTN only")
         value = min(G2_MAX_TX_SCALE, max(0.001, float(scale)))
-        self.config.g2_tx_scales["sc_ftn"] = value
+        # A paired measurement belongs to this radio/output/width only.
+        # Leave the profile fallback untouched when changing hardware.
         self._save_g2_calibration_record(
             "sc_ftn", bandwidth, value, confidence="paired-repeat-sweep"
         )
@@ -2654,26 +2671,23 @@ class Operations:
                         plan[0].encode(),
                     )
         selected = next(iter(self._calibration_results.values()), None) if got else None
-        for command in plan:
-            if selected is not None and command.tx_scale == selected.tx_scale:
-                candidate = replace(selected, sequence=command.sequence)
-                candidate.payload_bytes = 512
-                report.results.append(candidate)
-            else:
-                report.results.append(ProbeResult(
-                    command.sequence,
-                    command.tx_scale,
-                    command.waveform,
-                    command.mcs,
-                    command.fec,
-                    False,
-                    error="tested; peer selected another level",
-                    bandwidth=command.bandwidth,
-                ))
-        report.finish(
-            "complete" if selected is not None
-            else "peer did not return a sweep result"
-        )
+        if self._calibration_cancel.is_set():
+            report.finish("cancelled")
+            return report
+        # CAL_REPORT carries one summary. Do not invent a second successful
+        # capture or failed results for all the other unreported points.
+        if selected is not None:
+            report.results.append(selected)
+        report.finish("peer did not return a sweep result" if selected is None
+                      else "no verified repeat")
+        if (selected is not None and selected.frame_ok and selected.safe
+                and selected.repeat_verified):
+            report.stop_reason = "complete"
+            report.recommendation = RecommendedPoint(
+                selected.waveform, selected.mcs, selected.fec,
+                selected.tx_scale, None, 0.0, 0.0,
+                "repeat verified by the receiving station", selected.bandwidth,
+            )
         if report.recommendation is not None:
             self._apply_quick_station_level(
                 report.recommendation.waveform,
@@ -2682,23 +2696,31 @@ class Operations:
             )
             report.applied = True
             status.message = dual(
-                f"Quick Tune selected and saved {report.recommendation.tx_scale * 100:.0f}%.",
-                f"Quick Tune vybral a uložil {report.recommendation.tx_scale * 100:.0f}%.",
+                f"Quick Tune selected and saved {report.recommendation.tx_scale * 100:.1f}%.",
+                f"Quick Tune vybral a uložil {report.recommendation.tx_scale * 100:.1f}%.",
             )
             self._log(
-                f"Quick Tune selected {report.recommendation.tx_scale * 100:.0f}% "
+                f"Quick Tune selected {report.recommendation.tx_scale * 100:.1f}% "
                 f"for SC-FTN MCS{report.recommendation.mcs}",
                 source="station-lab",
             )
         paths = report.save()
         status.report_json, status.report_csv = map(str, paths)
-        if selected is None:
+        if report.recommendation is None:
             self.net.send_calibration_frame(
                 FrameType.CAL_CANCEL,
                 status.peer,
                 status.session_id,
-                "NO_REPORT",
+                "NO_REPORT" if selected is None else "NO_REPEAT",
             )
+            if selected is not None:
+                status.report = report
+                raise RuntimeError(dual(
+                    "No verified pair of clean bursts. Drive unchanged. Use Guardian "
+                    "1.3 or later at both ends and check RX levels.",
+                    "Chybí ověřená dvojice čistých dávek. Úroveň se nezměnila. "
+                    "Na obou stranách použijte Guardian 1.3 nebo novější a ověřte vstup RX.",
+                ))
             raise RuntimeError(
                 "the peer did not return a Quick Tune result; "
                 "calibration direction was not changed"
@@ -2847,10 +2869,7 @@ class Operations:
                     header_ok=True,
                     snr_db=metrics.residual_snr_db or metrics.snr_db,
                     evm_rms=metrics.evm_rms,
-                    audio_peak=(
-                        metrics.audio_rms * 10 ** ((metrics.crest_factor_db or 0) / 20)
-                        if metrics.audio_rms is not None else peak
-                    ),
+                    audio_peak=peak,
                     audio_rms=metrics.audio_rms if metrics.audio_rms is not None else rms,
                     clipped_samples=clipped,
                     flat_top=clipped >= 3,
@@ -2887,21 +2906,13 @@ class Operations:
                 ))
             report.finish("complete")
             report.save()
-            selected = (
-                next(
-                    item for item in report.results
-                    if report.recommendation is not None
-                    and item.tx_scale == report.recommendation.tx_scale
-                ) if report.recommendation is not None else max(
-                    report.results,
-                    key=lambda item: (
-                        item.frame_ok,
-                        item.header_ok,
-                        item.sync_confidence or 0.0,
-                        -(item.evm_rms if item.evm_rms is not None else 999.0),
-                    ),
-                )
-            )
+            if report.recommendation is None:
+                # Legacy transmitters also reject this negative result.
+                selected = replace(report.results[0], frame_ok=False, header_ok=False)
+            else:
+                point = next(item for item in report.results
+                             if item.tx_scale == report.recommendation.tx_scale)
+                selected = replace(point, repeat_verified=True)
             return QuickSweepMeasurement(report, selected)
         finally:
             pipe.stop()
@@ -2973,10 +2984,7 @@ class Operations:
                 header_ok=header is not None,
                 snr_db=metrics.residual_snr_db or metrics.snr_db,
                 evm_rms=metrics.evm_rms,
-                audio_peak=(
-                    metrics.audio_rms * 10 ** ((metrics.crest_factor_db or 0) / 20)
-                    if metrics.audio_rms is not None else peak
-                ),
+                audio_peak=peak,
                 audio_rms=metrics.audio_rms if metrics.audio_rms is not None else rms,
                 clipped_samples=clipped,
                 flat_top=clipped >= 3,

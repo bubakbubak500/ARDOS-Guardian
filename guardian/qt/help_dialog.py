@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import dual, tr
+from .dispatch_theme import is_dispatch, space_dialog
 from .window_geometry import fit_dialog_to_screen
 
 
@@ -1893,19 +1894,25 @@ class HelpDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("help.title"))
         outer = QVBoxLayout(self)
+        space_dialog(outer)
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("help.search"))
         self.search.textChanged.connect(self._filter)
         outer.addWidget(self.search)
         body = QHBoxLayout()
         self.topics = QListWidget()
+        if is_dispatch():
+            body.setSpacing(12)
+            self.topics.setWordWrap(True)
+            self.topics.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.topics.setMaximumWidth(300)
         # The topic list has its own vertical scroll bar; reserving 280 px
         # left too little room for the article at narrow/high-DPI sizes.
         self.topics.setMinimumWidth(160)
         self.viewer = QTextBrowser()
         self.viewer.setOpenExternalLinks(True)
-        body.addWidget(self.topics)
-        body.addWidget(self.viewer, 1)
+        body.addWidget(self.topics, 1 if is_dispatch() else 0)
+        body.addWidget(self.viewer, 2 if is_dispatch() else 1)
         outer.addLayout(body, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText(

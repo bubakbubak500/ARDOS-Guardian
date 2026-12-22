@@ -8,7 +8,7 @@ import threading
 
 import numpy as np
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QCloseEvent, QImage, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QCloseEvent, QImage, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtCore import QPointF, QRectF
 from PySide6.QtWidgets import (
     QFrame,
@@ -264,11 +264,17 @@ class WaterfallScope(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         bounds = self.rect()
+        if self.property("dispatchScope"):
+            path = QPainterPath()
+            path.addRoundedRect(QRectF(bounds), 8, 8)
+            painter.setClipPath(path)
         painter.fillRect(bounds, QColor("#030818"))
 
         left, right, top = 46, 12, 10
         plot_width = max(1, bounds.width() - left - right)
-        scope_height = max(100, int(bounds.height() * 0.28))
+        modern = self.property("dispatchScope")
+        scope_height = (max(46, int((bounds.height() - 50) * 0.48))
+                        if modern else max(100, int(bounds.height() * 0.28)))
         axis_height = 28
         scope = QRectF(left, top, plot_width, scope_height)
         axis_y = top + scope_height
@@ -300,7 +306,18 @@ class WaterfallScope(QWidget):
                     for x, y in zip(x_values, y_values, strict=True)
                 ]
             )
-            painter.setPen(QPen(QColor("#70e2a2"), 1.4))
+            if modern:
+                from PySide6.QtGui import QLinearGradient
+                area = QPolygonF(points)
+                area.append(scope.bottomRight())
+                area.append(scope.bottomLeft())
+                gradient = QLinearGradient(scope.topLeft(), scope.bottomLeft())
+                gradient.setColorAt(0, QColor(53, 225, 208, 155))
+                gradient.setColorAt(1, QColor(21, 127, 188, 20))
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(gradient)
+                painter.drawPolygon(area)
+            painter.setPen(QPen(QColor("#5ce6d5" if modern else "#70e2a2"), 1.4))
             painter.drawPolyline(points)
 
         history = np.ascontiguousarray(self._history)
@@ -324,6 +341,13 @@ class WaterfallScope(QWidget):
             x = scope.left() + scope.width() * index / ticks
             hz = int(self.max_frequency * index / ticks)
             label = f"{hz // 1000}k" if hz and hz % 1000 == 0 else str(hz)
+            if modern and index == ticks:
+                painter.drawText(
+                    QRectF(x - 45, axis_y + 5, 50, 18),
+                    Qt.AlignmentFlag.AlignRight,
+                    f"{hz // 1000} kHz",
+                )
+                continue
             painter.drawText(
                 QRectF(x - 25, axis_y + 5, 50, 18),
                 Qt.AlignmentFlag.AlignHCenter,
@@ -332,7 +356,7 @@ class WaterfallScope(QWidget):
         painter.drawText(
             QRectF(scope.right() - 90, axis_y + 5, 90, 18),
             Qt.AlignmentFlag.AlignRight,
-            "audio Hz",
+            "" if modern else "audio Hz",
         )
 
 

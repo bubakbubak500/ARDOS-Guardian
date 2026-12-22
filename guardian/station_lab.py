@@ -25,7 +25,9 @@ from typing import Protocol
 from . import __version__
 from .config import G2_MAX_TX_SCALE, SC_FTN_BANDWIDTHS, SC_FTN_WAVEFORM, config_dir
 
-CALIBRATION_PROTOCOL_VERSION = 5
+# v6 uses production AUTO geometry and explicitly confirms repeated success.
+# Reject v5 before either peer starts the incompatible calibration sweep.
+CALIBRATION_PROTOCOL_VERSION = 6
 MAX_CALIBRATION_SECONDS = 15 * 60
 MAX_CALIBRATION_BURSTS = 96
 MAX_DUTY_CYCLE = 0.50
@@ -156,6 +158,9 @@ class ProbeResult:
     session_volume: float | None = None
     bandwidth: str = "2K7"
     capture_path: str = ""
+    # Bit 3 in the existing status byte distinguishes a verified repeat from
+    # the single best-effort capture older receivers sent on a failed sweep.
+    repeat_verified: bool = False
 
     @property
     def safe(self) -> bool:
@@ -173,7 +178,7 @@ class ProbeResult:
 
     def encode_report(self) -> str:
         status = ((1 if self.frame_ok else 0) | (2 if self.header_ok else 0)
-                  | (4 if self.flat_top else 0))
+                  | (4 if self.flat_top else 0) | (8 if self.repeat_verified else 0))
         raw = _REPORT.pack(
             int(self.sequence) & 0xFF,
             status,
@@ -199,6 +204,7 @@ class ProbeResult:
             waveform=command.waveform, mcs=command.mcs, fec=command.fec,
             frame_ok=bool(status & 1), header_ok=bool(status & 2),
             flat_top=bool(status & 4),
+            repeat_verified=bool(status & 8),
             snr_db=None if snr == -128 else snr / 2.0,
             evm_rms=evm, cfo_hz=float(cfo),
             audio_peak=_byte_unit(peak),

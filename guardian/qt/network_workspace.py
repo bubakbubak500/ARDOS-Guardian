@@ -69,15 +69,19 @@ class NetworkWorkspace(QWidget):
     TABLE_MIN_HEIGHT = 160
     DISCOVERY_TABLE_MIN_HEIGHT = 180
 
-    def __init__(self, runtime: ShellRuntime, parent=None) -> None:
+    def __init__(self, runtime: ShellRuntime, parent=None, *, dispatch=False) -> None:
         super().__init__(parent)
         self.runtime = runtime
         outer = QVBoxLayout(self)
         outer.setContentsMargins(10, 8, 10, 8)
         title = QLabel(tr("network.title"))
         title.setObjectName("PanelHeader")
+        title.setVisible(not dispatch)
         outer.addWidget(title)
         self.tabs = QTabWidget()
+        if dispatch:
+            outer.setContentsMargins(0, 0, 0, 0)
+            self.tabs.tabBar().setDrawBase(False)
         # Czech page labels can outgrow a narrow window. Eliding keeps
         # every page one click away; scroll buttons would hide the last one,
         # which is exactly the page an operator is least likely to go looking
@@ -107,6 +111,23 @@ class NetworkWorkspace(QWidget):
             self._scrollable_page(self._live_topology_page()),
             tr("network.live_topology"),
         )
+        self.diagram_page = None
+        if dispatch:
+            from .dispatch_overview import RoutesView
+            self.diagram_page = RoutesView(self)
+            self.tabs.addTab(self.diagram_page, dual("Diagram", "Schéma"))
+            self.tabs.setCurrentWidget(self.diagram_page)
+            self.routes_table.empty_text = dual("No routes yet", "Zatím žádné trasy")
+            self.heard_table.empty_text = dual("No stations heard yet", "Zatím žádné slyšené stanice")
+            self.topology_table.empty_text = dual("No links defined", "Zatím nejsou zadané žádné linky")
+            self.discovery_routes.empty_text = dual("No routes discovered", "Zatím žádné nalezené trasy")
+            self.discovery_pending.empty_text = dual("No pending requests", "Žádné čekající dotazy")
+            self.live_links.empty_text = dual("No reported links", "Žádné ohlášené linky")
+            for index in range(self.tabs.count()):
+                view = self.tabs.widget(index)
+                page = view.widget() if isinstance(view, QScrollArea) else view
+                page.layout().setContentsMargins(14, 14, 14, 14)
+                page.layout().setSpacing(10)
         outer.addWidget(self.tabs, 1)
         self.refresh()
 
@@ -964,6 +985,8 @@ class NetworkWorkspace(QWidget):
         discovery = self.runtime.operations.net.discovery
         self._route_rows = self._build_route_rows(now, heard, discovery)
         self._fill_routes_table()
+        if self.diagram_page is not None:
+            self.diagram_page.refresh()
 
         own_grid = (self.runtime.config.station_grid or "").upper()
         self.heard_table.setRowCount(len(heard))

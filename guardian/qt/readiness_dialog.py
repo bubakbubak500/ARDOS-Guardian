@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from ..config import SC_FTN_WAVEFORM, config_dir
 from ..i18n import dual, tr
+from .dispatch_theme import is_dispatch, space_dialog
 from ..install import DependencyKind, vara_installer
 from ..ofdm.automatic import automatic_g2_policy
 from ..services import TaskResult
@@ -44,6 +45,7 @@ class ReadinessDialog(QDialog):
 
         outer = QVBoxLayout(self)
         outer.setSpacing(6)
+        space_dialog(outer)
         heading = QLabel(dual("Prepare this station", "Připravte tuto stanici"))
         heading.setObjectName("PanelHeader")
         description = QLabel(
@@ -67,6 +69,11 @@ class ReadinessDialog(QDialog):
         self.grid.setContentsMargins(0, 6, 0, 6)
         self.grid.setHorizontalSpacing(12)
         self.grid.setVerticalSpacing(6)
+        if is_dispatch():
+            self.grid_host.setObjectName("DependencyList")
+            self.grid_host.hide()
+            self.grid.setContentsMargins(14, 14, 14, 14)
+            self.grid.setVerticalSpacing(12)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
 
@@ -90,15 +97,20 @@ class ReadinessDialog(QDialog):
         self.rescan.clicked.connect(self._rescan)
         actions.addWidget(self.rescan)
         actions.addStretch()
-        outer.addLayout(actions)
-        outer.addStretch(1)
+        if not is_dispatch():
+            outer.addLayout(actions)
+            outer.addStretch(1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText(
             tr("common.close")
         )
         buttons.rejected.connect(self._finish)
-        outer.addWidget(buttons)
+        if is_dispatch():
+            actions.addWidget(buttons)
+            outer.addLayout(actions)
+        else:
+            outer.addWidget(buttons)
 
         fit_dialog_to_screen(
             self,
@@ -161,6 +173,7 @@ class ReadinessDialog(QDialog):
         if not statuses:
             return
         self._clear_grid()
+        self.grid_host.show()
         headers = (
             tr("readiness.component"),
             tr("readiness.state"),

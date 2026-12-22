@@ -28,23 +28,20 @@ from PySide6.QtWidgets import (
 
 from ..station_lab import CalibrationState, QUICK_TUNE_LEVELS, QUICK_TUNE_REPEATS
 from ..i18n import dual
+from .dispatch_theme import is_dispatch, space_dialog
 from .window_geometry import fit_dialog_to_screen
 
 
 _STATE_LABELS = {
-    CalibrationState.IDLE.value: dual("Idle", "Nečinné"),
-    CalibrationState.OFFERING.value: dual("Calling peer", "Volám protistanici"),
-    CalibrationState.WAITING_APPROVAL.value: dual(
-        "Waiting for consent", "Čekám na souhlas"
-    ),
-    CalibrationState.PREPARING.value: dual("Preparing", "Připravuji"),
-    CalibrationState.MEASURING.value: dual("Measuring", "Měřím"),
-    CalibrationState.WAITING_REPORT.value: dual(
-        "Waiting for report", "Čekám na výsledek"
-    ),
-    CalibrationState.COMPLETE.value: dual("Complete", "Dokončeno"),
-    CalibrationState.CANCELLED.value: dual("Cancelled", "Zrušeno"),
-    CalibrationState.FAILED.value: dual("Failed", "Selhalo"),
+    CalibrationState.IDLE.value: ("Idle", "Nečinné"),
+    CalibrationState.OFFERING.value: ("Calling peer", "Volám protistanici"),
+    CalibrationState.WAITING_APPROVAL.value: ("Waiting for consent", "Čekám na souhlas"),
+    CalibrationState.PREPARING.value: ("Preparing", "Připravuji"),
+    CalibrationState.MEASURING.value: ("Measuring", "Měřím"),
+    CalibrationState.WAITING_REPORT.value: ("Waiting for report", "Čekám na výsledek"),
+    CalibrationState.COMPLETE.value: ("Complete", "Dokončeno"),
+    CalibrationState.CANCELLED.value: ("Cancelled", "Zrušeno"),
+    CalibrationState.FAILED.value: ("Failed", "Selhalo"),
 }
 
 
@@ -61,6 +58,7 @@ class StationLabReportDialog(QDialog):
         csv_path = str(getattr(status, "report_csv", "") or "")
         self.setWindowTitle(dual("SC-FTN AutoTune report", "Report AutoTune SC-FTN"))
         outer = QVBoxLayout(self)
+        space_dialog(outer)
 
         if report is None:
             label = QLabel(
@@ -81,6 +79,8 @@ class StationLabReportDialog(QDialog):
 
             results = list(getattr(report, "results", ()) or ())
             table = QTableWidget(len(results), 8)
+            if is_dispatch():
+                table.verticalHeader().hide()
             table.setHorizontalHeaderLabels(
                 [
                     "#",
@@ -114,6 +114,8 @@ class StationLabReportDialog(QDialog):
             outer.addWidget(table, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        if is_dispatch():
+            buttons.button(QDialogButtonBox.StandardButton.Close).setText(dual("Close", "Zavřít"))
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
         fit_dialog_to_screen(
@@ -158,7 +160,7 @@ class StationLabReportDialog(QDialog):
 class StationLabWorkspace(QWidget):
     """Operator-facing paired SC-FTN AutoTune workflow."""
 
-    def __init__(self, runtime, parent=None) -> None:
+    def __init__(self, runtime, parent=None, *, dispatch=False) -> None:
         super().__init__(parent)
         self.runtime = runtime
 
@@ -171,15 +173,18 @@ class StationLabWorkspace(QWidget):
         outer.addWidget(title)
         intro = QLabel(
             dual(
-                "Measure one SC-FTN audio path with a consenting peer. The run is "
-                "receive-safe, bounded, and saved as a station calibration record.",
-                "Změřte jednu zvukovou cestu SC-FTN se souhlasem protistanice. Běh "
-                "je omezený, bezpečný pro příjem a uloží kalibrační záznam stanice.",
+                "Both stations need Guardian 1.3.0 or later. Once the peer agrees, "
+                "Quick Tune starts at low drive and requires two clean decodes at the same level.",
+                "Obě stanice potřebují Guardian 1.3.0 nebo novější. Po souhlasu protistanice "
+                "začne rychlé měření nízkou úrovní a vyžaduje dva čisté příjmy na stejné úrovni.",
             )
         )
         intro.setObjectName("Metadata")
         intro.setWordWrap(True)
         outer.addWidget(intro)
+        self.drive = QLabel()
+        self.drive.setWordWrap(True)
+        outer.addWidget(self.drive)
 
         self.availability_hint = QLabel(dual(
             "To enable calibration, select Guardian SC-FTN in Settings → "
@@ -215,14 +220,16 @@ class StationLabWorkspace(QWidget):
         controls_layout.addWidget(self.cancel_button)
         controls_layout.addStretch(1)
         setup_layout.addRow(dual("Peer callsign", "Volací značka protistanice"), self.peer)
-        setup_layout.addRow(dual("Quick sweep", "Rychlé měření"), QLabel(
+        sweep = QLabel(
             dual(
                 f"{len(QUICK_TUNE_LEVELS)} levels · {QUICK_TUNE_REPEATS} repeats; "
                 "the peer must consent before RF starts.",
                 f"{len(QUICK_TUNE_LEVELS)} úrovní · {QUICK_TUNE_REPEATS} opakování; "
                 "před vysíláním musí protistanice souhlasit.",
             )
-        ))
+        )
+        sweep.setWordWrap(dispatch)
+        setup_layout.addRow(dual("Quick sweep", "Rychlé měření"), sweep)
         setup_layout.addRow("", controls)
         outer.addWidget(setup)
 
@@ -251,6 +258,7 @@ class StationLabWorkspace(QWidget):
         status_layout.setContentsMargins(10, 8, 10, 8)
         status_layout.setSpacing(6)
         self.state_label = QLabel()
+        self.dispatch = dispatch
         self.state_label.setObjectName("SectionLabel")
         self.state = self.state_label
         self.message_label = QLabel()
@@ -282,6 +290,17 @@ class StationLabWorkspace(QWidget):
         report_panel.setObjectName("WorkspacePanel")
         report_layout = QHBoxLayout(report_panel)
         report_layout.setContentsMargins(10, 8, 10, 8)
+        if dispatch:
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.setSpacing(12)
+            for layout in (setup_layout, status_layout, report_layout):
+                layout.setContentsMargins(16, 14, 16, 14)
+                layout.setSpacing(10)
+            setup_layout.setHorizontalSpacing(20)
+            setup_layout.insertRow(0, intro)
+            self.availability_hint.setProperty("statusRole", "warning")
+            setup_layout.insertRow(1, self.availability_hint)
+            setup_layout.insertRow(2, self.drive)
         self.report_label = QLabel()
         self.report_label.setObjectName("Metadata")
         self.report_label.setWordWrap(True)
@@ -369,6 +388,15 @@ class StationLabWorkspace(QWidget):
         status = self._status()
         sc_selected = self._sc_selected()
         self.availability_hint.setVisible(not sc_selected)
+        get_drive = getattr(getattr(self.runtime, "operations", None), "sc_ftn_drive", None)
+        scale = get_drive() if sc_selected and callable(get_drive) else None
+        self.drive.setVisible(scale is not None)
+        if scale is not None:
+            aioc = "AIOC · " if self.runtime.config.uses_aioc_audio() else ""
+            self.drive.setText(aioc + dual(
+                f"SC-FTN digital TX level {scale:.1%} · Check input gain if RX clips.",
+                f"Digitální úroveň TX pro SC-FTN {scale:.1%} · Při přebuzení RX zkontrolujte vstupní úroveň.",
+            ))
         self.start_button.setEnabled(sc_selected and status is not None)
         self.accept.setEnabled(sc_selected)
         self.reject.setEnabled(sc_selected)
@@ -394,7 +422,7 @@ class StationLabWorkspace(QWidget):
             )
         )
         self.state_label.setText(
-            f"{_STATE_LABELS.get(state, state)}"
+            dual(*_STATE_LABELS.get(state, (state, state)))
             + (f" · {peer}" if peer else "")
         )
         message = str(getattr(status, "error", "") or getattr(status, "message", "") or "")
@@ -429,6 +457,14 @@ class StationLabWorkspace(QWidget):
             ),
         )
         for index, segment in enumerate(self.segments, 1):
+            if self.dispatch:
+                state = "done" if index <= segment_progress else (
+                    "active" if index == segment_progress + 1 and active else "idle"
+                )
+                if segment.property("step") != state:
+                    segment.setProperty("step", state)
+                    segment.style().polish(segment)
+                continue
             if index <= segment_progress:
                 colours = ("#159a70", "#ffffff")
             elif index == segment_progress + 1 and active:
@@ -448,6 +484,8 @@ class StationLabWorkspace(QWidget):
                     "nebo odmítněte v dialogu stanice.",
                 )
             )
+        if self.dispatch:
+            self.message_label.setVisible(bool(self.message_label.text()))
         report = getattr(status, "report", None)
         has_report = report is not None or bool(
             getattr(status, "report_json", "") or getattr(status, "report_csv", "")

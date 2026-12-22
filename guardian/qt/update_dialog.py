@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..i18n import dual, tr
+from .dispatch_theme import space_dialog
 from ..services import TaskResult
 from ..updates import UpdateInfo, update_platform
 from .runtime import ShellRuntime
@@ -45,6 +46,7 @@ class UpdateDialog(QDialog):
         self.setWindowTitle(dual("Guardian update", "Aktualizace Guardianu"))
         self.setMinimumWidth(520)
         outer = QVBoxLayout(self)
+        space_dialog(outer)
         title = QLabel(dual(
             f"Guardian {info.version} is available",
             f"Je dostupný Guardian {info.version}",

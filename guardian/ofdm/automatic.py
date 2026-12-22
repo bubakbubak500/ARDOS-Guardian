@@ -7,7 +7,7 @@ do not depend on matching a page of expert-only settings.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .coding import FecProfile, fec_spec
 
@@ -58,6 +58,25 @@ class G2AutomaticPolicy:
     @property
     def fec_label(self) -> str:
         return fec_spec(self.initial_fec).label
+
+    def effective_profile(self):
+        """One on-air profile for payload, paired calibration and the monitor."""
+        from ..waveforms.config import profile_for
+
+        geometry = {
+            key: value for key, value in (
+                ("center_hz", self.center_hz),
+                ("nyquist_symbol_rate", self.nyquist_symbol_rate),
+                ("symbol_rate", self.symbol_rate),
+            ) if value is not None
+        }
+        return replace(
+            profile_for(self.waveform, self.bandwidth),
+            bootstrap_modulation=self.bootstrap_modulation,
+            data_acquisition_lead_seconds=self.acquisition_lead_seconds,
+            reference_metric_blocks=self.reference_metric_blocks,
+            **geometry,
+        )
 
     def summary(self) -> str:
         return (

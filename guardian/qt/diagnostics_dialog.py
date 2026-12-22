@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QHBoxLayout,
     QLabel,
     QPlainTextEdit,
     QPushButton,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..config import DEFAULT_CONFIG_PATH, config_dir
 from ..i18n import dual, tr
+from .dispatch_theme import is_dispatch, space_dialog
 from ..modem.audio import audio_backend_report
 from .runtime import ShellRuntime
 from .window_geometry import fit_dialog_to_screen
@@ -34,6 +36,7 @@ class DiagnosticsDialog(QDialog):
         self.runtime = runtime
         self.setWindowTitle(dual("Guardian diagnostics", "Diagnostika Guardianu"))
         outer = QVBoxLayout(self)
+        space_dialog(outer)
         heading = QLabel(dual("Diagnostics", "Diagnostika"))
         heading.setObjectName("PanelHeader")
         detail = QLabel(dual(
@@ -53,12 +56,20 @@ class DiagnosticsDialog(QDialog):
             "Test VARA data path", "Otestovat datovou cestu VARA"
         ))
         probe.clicked.connect(self._probe_vara)
-        outer.addWidget(probe)
         export = QPushButton(dual(
             "Export diagnostic report…", "Exportovat diagnostickou zprávu…"
         ))
         export.clicked.connect(self._export)
-        outer.addWidget(export)
+        if is_dispatch():
+            self.viewer.setObjectName("DiagnosticData")
+            row = QHBoxLayout()
+            row.addWidget(probe)
+            row.addWidget(export)
+            row.addStretch()
+            outer.addLayout(row)
+        else:
+            outer.addWidget(probe)
+            outer.addWidget(export)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText(
             tr("common.close")

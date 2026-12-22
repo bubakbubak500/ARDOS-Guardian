@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import dual
+from .dispatch_theme import is_dispatch
 from ..routing import Link, Topology, read_topology_csv
 from .inputs import FrequencySpinBox, RowTable, UppercaseLineEdit
 from .window_geometry import fit_dialog_to_screen
@@ -78,6 +79,9 @@ class TopologyEditor(QWidget):
         layout.addWidget(self.table, 1)
 
         form = QFormLayout()
+        if is_dispatch():
+            form.setHorizontalSpacing(16)
+            form.setVerticalSpacing(9)
         self.station_a = UppercaseLineEdit()
         self.station_b = UppercaseLineEdit()
         self.direction = QComboBox()
@@ -393,10 +397,31 @@ class TopologyWizard(QWizard):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(dual("Guardian network builder", "Sestavovač sítě Guardian"))
+        if is_dispatch():
+            # The Windows Aero wizard hard-codes a white page and footer.
+            self.setWizardStyle(QWizard.WizardStyle.ClassicStyle)
+            for role, caption in (
+                (QWizard.WizardButton.BackButton, dual("Back", "Zpět")),
+                (QWizard.WizardButton.NextButton, dual("Next", "Další")),
+                (QWizard.WizardButton.FinishButton, dual("Finish", "Dokončit")),
+                (QWizard.WizardButton.CancelButton, dual("Cancel", "Zrušit")),
+            ):
+                self.setButtonText(role, caption)
+                if role in (QWizard.WizardButton.NextButton, QWizard.WizardButton.FinishButton):
+                    self.button(role).setObjectName("primaryAction")
+                    self.button(role).style().polish(self.button(role))
         self.heard_callsigns = heard_callsigns or set()
         self.identity_page = _IdentityPage(callsign, self)
         self.editor_page = _EditorPage(topology, self)
         self.preview_page = _PreviewPage(self)
+        if is_dispatch():
+            self.identity_page.setSubTitle(dual("Step 1 of 3", "Krok 1 ze 3"))
+            self.editor_page.setSubTitle(
+                dual("Step 2 of 3", "Krok 2 ze 3") + "  ·  " + self.editor_page.subTitle()
+            )
+            self.preview_page.setSubTitle(dual("Step 3 of 3", "Krok 3 ze 3"))
+            for page in (self.identity_page, self.editor_page, self.preview_page):
+                page.setTitle(f'<span style="font-size:18px">{page.title()}</span>')
         self.addPage(self.identity_page)
         self.addPage(self.editor_page)
         self.addPage(self.preview_page)

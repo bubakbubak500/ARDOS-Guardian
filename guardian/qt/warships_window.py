@@ -13,6 +13,7 @@ from ..warships.service import WarshipsService
 from ..warships.model import Game
 from .window_geometry import fit_window_to_screen
 from .theme import LIGHT_TOKENS
+from .dispatch_theme import is_dispatch, space_dialog
 
 
 STATES = {
@@ -150,8 +151,13 @@ class WarshipsWindow(QWidget):
         self.resize(840, 650)
         layout = QVBoxLayout(self)
         self.title = QLabel("Guardian Warships · Přímý spoj")
+        space_dialog(layout)
+        if is_dispatch():
+            layout.setSpacing(8)
+            self.title.setObjectName("PanelHeader")
         layout.addWidget(self.title)
         self.sweep = QProgressBar()
+        self.sweep.setObjectName("Sweep")
         self.sweep.setRange(0, 100)
         self.sweep.setTextVisible(False)
         self.sweep.setFixedHeight(3)

@@ -108,6 +108,20 @@ def dash_path(colour: str) -> Path:
     return _cached("dash", colour, build_dash)
 
 
+def chevron_path(colour: str, *, up: bool = False) -> Path:
+    def build(ink):
+        side = _SIZE * _SCALE
+        image = Image.new("RGBA", (side, side))
+        ImageDraw.Draw(image).line(
+            [(11, 20), (28, 36), (45, 20)], fill=_rgba(ink), width=7, joint="curve"
+        )
+        if up:
+            image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+        return image.resize((_SIZE, _SIZE), Image.LANCZOS)
+
+    return _cached("up" if up else "down", colour, build)
+
+
 def stylesheet_url(path: Path) -> str:
     """A `url(...)` value Qt accepts on Windows paths with spaces."""
     return f'url("{path.as_posix()}")'

@@ -74,6 +74,8 @@ LEGACY_COMPRESSION_FIELDS = ("vara_file_compression", "guardian_compression")
 SC_FTN_WAVEFORM = "sc_ftn"
 SC_FTN_BANDWIDTHS = ("1K2", "2K7", "4K5", "5K", "10K", "20K")
 G2_MAX_TX_SCALE = 2.0
+# Conservative uncalibrated digital drive, one point on the Quick Tune ladder.
+AIOC_INITIAL_DRIVE = 0.063
 
 # K5's firmware guard is part of the radio path.  These values are carried in
 # named radio profiles so switching away and back cannot lose the safe timing
@@ -207,6 +209,8 @@ class StationConfig:
     # Audio device hints (for VARA / wake detection later)
     audio_input: str = ""
     audio_output: str = ""
+    # Some AIOC revisions enumerate only as "USB Audio Device".
+    audio_aioc: bool = False
 
     # VARA — one client serves both flavours; mode selects ports + modem.
     vara_mode: str = "FM"             # "FM" | "HF"
@@ -661,14 +665,26 @@ class StationConfig:
         saved = self.second_radio if isinstance(self.second_radio, dict) else {}
         if not saved:
             saved = dict(allowed)
-            saved.update(cat_port="", audio_input="", audio_output="", digirig_hid_path="",
+            saved.update(cat_port="", audio_input="", audio_output="", audio_aioc=False, digirig_hid_path="",
                          rigctld_port=4534, digirig_flrig_port=12346, manual_frequency_hz=0,
                          vara_cmd_port=8400, vara_data_port=8401,
                          vara_fm_cmd_port=8400, vara_fm_data_port=8401,
                          vara_hf_cmd_port=8400, vara_hf_data_port=8401)
         values.update({key: value for key, value in saved.items() if key in allowed})
+        values["audio_aioc"] = saved.get("audio_aioc") is True
         values.update(dual_radio_enabled=False, second_radio={})
         return StationConfig(**values).enforce_production_policy()
+
+    def uses_aioc_audio(self) -> bool:
+        """Only explicit AIOC paths, never the dormant default PTT setting."""
+        backend = self.radio_backend
+        return (
+            self.audio_aioc is True
+            or "aioc" in str(self.audio_output).casefold()
+            or (backend == "vox" and self.ptt_line == "AIOC")
+            or (backend in {"guardian_k5", "guardian_k61"}
+                and self.guardian_ptt_mode == "AIOC")
+        )
 
     def digirig_playback(self) -> str:
         """Stereo routing for the data and PTT pins of a Digirig audio jack."""

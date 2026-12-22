@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 
 from .. import __app_name__, __version__
 from ..i18n import set_language
+from .appearance import choose_once
 from .runtime import ShellRuntime
 from .shell import GuardianMainWindow
 from .performance import start_probe_from_environment
@@ -26,6 +27,8 @@ def main() -> None:
     settings = (QSettings(os.environ["GUARDIAN_PREVIEW_SETTINGS"], QSettings.Format.IniFormat)
                 if preview else QSettings())
     set_language(str(settings.value("ui/language", "en")))
+    if not preview and not choose_once(settings):
+        return
     runtime = ShellRuntime()
 
     window = GuardianMainWindow(runtime, settings)

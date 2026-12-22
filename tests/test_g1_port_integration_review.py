@@ -181,8 +181,8 @@ def _report(operations: Operations, direction: str) -> CalibrationReport:
         direction,
         "2026-01-01T00:00:00Z",
     )
-    # Two identical valid samples make the v5 Quick recommendation eligible.
-    report.results.extend([_good_result(plan[0]), _good_result(plan[0])])
+    # Distinct captures at the same drive level are required for Quick Tune.
+    report.results.extend([_good_result(plan[0]), _good_result(plan[1])])
     report.finish("complete")
     return report
 
@@ -190,7 +190,9 @@ def _report(operations: Operations, direction: str) -> CalibrationReport:
 def _measurement(operations: Operations) -> QuickSweepMeasurement:
     plan = operations._quick_calibration_plan()
     report = _report(operations, "inbound")
-    return QuickSweepMeasurement(report, _good_result(plan[0]))
+    selected = _good_result(plan[0])
+    selected.repeat_verified = True
+    return QuickSweepMeasurement(report, selected)
 
 
 def _drive_pair(a: Operations, b: Operations, bus: _CalBus, wa, wb) -> None:
@@ -222,10 +224,10 @@ def _drive_pair(a: Operations, b: Operations, bus: _CalBus, wa, wb) -> None:
             return
 
 
-def test_paired_v5_quick_flow_covers_turn_done_reverse_and_reports(
+def test_paired_v6_quick_flow_covers_turn_done_reverse_and_reports(
     tmp_path, monkeypatch
 ):
-    """Both stations complete the actual v5 Quick state machine in both directions."""
+    """Both stations complete the actual v6 Quick state machine in both directions."""
     # The real receiver guards a report against an audio key-up transient.
     # The guard is intentionally bypassed here because this is a no-audio
     # loopback; the state and report ordering remain production callbacks.
@@ -296,8 +298,8 @@ def test_paired_v5_quick_flow_covers_turn_done_reverse_and_reports(
             ("OK1ABC", FrameType.CAL_DONE),
             ("OK7PS", FrameType.CAL_DONE),
         ]
-        assert bus.frames[0].next_hop == "Q5-1"
-        assert bus.frames[1].next_hop == "Q5"
+        assert bus.frames[0].next_hop == "Q6-1"
+        assert bus.frames[1].next_hop == "Q6"
         assert all(
             frame.next_hop
             for frame in bus.frames
@@ -314,7 +316,7 @@ def test_paired_v5_quick_flow_covers_turn_done_reverse_and_reports(
 
 
 def test_quick_report_timeout_retries_probe_before_cancelling(tmp_path, monkeypatch):
-    """A missing v5 report retries the same probe and never turns early."""
+    """A missing report retries the same probe and never turns early."""
     workers = _QueuedWorkers()
     operations = _operations(tmp_path, "OK7PS", workers)
     sent: list[tuple[FrameType, str]] = []
@@ -349,10 +351,11 @@ def test_quick_report_timeout_retries_probe_before_cancelling(tmp_path, monkeypa
         operations.close()
 
 
+@pytest.mark.parametrize("capture_case", ["clean", "single", "overload"])
 def test_quick_receiver_ignores_keyup_and_reports_best_repeated_level(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capture_case
 ):
-    """The v5 receiver filters a key-up capture and returns one best report."""
+    """The v6 receiver ignores key-up and only endorses a verified clean pair."""
     from guardian.ofdm.framing import OfdmFrameType, PhyHeader
 
     workers = _QueuedWorkers()
@@ -391,12 +394,13 @@ def test_quick_receiver_ignores_keyup_and_reports_best_repeated_level(
             return SimpleNamespace(
                 header=header,
                 metrics=metrics,
-                ok=header is not None,
+                ok=header is not None and (capture_case != "single" or marker == 13),
             )
 
     codec = Codec()
     captures = [np.asarray([0.0])] + [
-        np.asarray([index / 100.0]) for index in range(1, len(plan) + 1)
+        np.asarray([index / 100.0, 0.997 if capture_case == "overload" else 0.0])
+        for index in range(1, len(plan) + 1)
     ]
 
     class Pipe:
@@ -449,8 +453,11 @@ def test_quick_receiver_ignores_keyup_and_reports_best_repeated_level(
 
         assert isinstance(measurement, QuickSweepMeasurement)
         assert len(measurement.report.results) == len(plan)
-        assert measurement.report.recommendation is not None
-        assert measurement.selected.tx_scale == pytest.approx(0.063)
+        if capture_case == "clean":
+            assert measurement.report.recommendation is not None
+            assert measurement.selected.tx_scale == pytest.approx(0.063)
+        else:
+            assert measurement.report.recommendation is None
         assert any(
             "ignored a key-up transient" in event.message
             for event in operations.events.history()
@@ -466,7 +473,8 @@ def test_quick_receiver_ignores_keyup_and_reports_best_repeated_level(
             plan[measurement.selected.sequence],
         )
         assert decoded.sequence == measurement.selected.sequence
-        assert decoded.frame_ok
+        assert decoded.frame_ok == (capture_case == "clean")
+        assert decoded.repeat_verified == (capture_case == "clean")
         assert operations.station_lab.state == CalibrationState.PREPARING.value
     finally:
         operations.audio_transport = None
@@ -618,7 +626,7 @@ def test_network_settings_guard_covers_profile_negotiation_before_payload_start(
 
 
 def test_unknown_calibration_done_marker_cannot_complete_session(tmp_path):
-    """Malformed v5 DONE control cannot turn an in-flight session complete."""
+    """Malformed DONE control cannot turn an in-flight session complete."""
     workers = _QueuedWorkers()
     operations = _operations(tmp_path, "OK7PS", workers)
     operations.station_lab = StationLabStatus(
